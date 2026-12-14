@@ -5,7 +5,7 @@ import {
   money, newBackground, publishPost, refinePrompt, renderCreative, rewriteCaption, savePost, suggestHashtags, toPostRecord, uploadMedia, useResource,
 } from './api.js'
 import { useBrand } from './brandContext.js'
-import { Badge, Button, ChannelLogo, CreativeArt, EmptyState, ErrorState, Field, Icon, LoadingState, Modal, PageIntro, SocialPreview, Spinner } from './dashboardUI.jsx'
+import { Badge, Button, ChannelLogo, CreativeArt, EmptyState, ErrorState, Field, Icon, LoadingState, Modal, PageIntro, SlideShow, SocialPreview, Spinner } from './dashboardUI.jsx'
 
 const CONTENT_STEPS = ['Brief & assets', 'Generate', 'Refine', 'Preview & schedule', 'Confirm']
 const FORMATS = [
@@ -16,6 +16,16 @@ const FORMATS = [
 ]
 const TONES = ['Bold & warm', 'Playful', 'Editorial', 'Educational', 'Minimal']
 const FONTS = ['Display serif', 'Modern sans', 'Heavy grotesk', 'Editorial italic']
+
+const CHANNEL_NAMES = { facebook: 'Facebook', instagram: 'Instagram' }
+// The API marks a post "published" as soon as one channel succeeds; `results` says which channels really did.
+function channelOutcome(post) {
+  const entries = Object.entries(post?.results || {})
+  const named = (ok) => entries.filter(([, result]) => (result.status === 'published') === ok).map(([key]) => CHANNEL_NAMES[key] || key).join(', ')
+  return { live: named(true), failed: named(false) }
+}
+const displayStatus = (post) => (post.status === 'published' && channelOutcome(post).failed ? 'partial' : post.status)
+const partialMessage = (post) => t('Published to {live} only. {failed} failed.', channelOutcome(post))
 
 const tomorrow = () => { const date = new Date(); date.setDate(date.getDate() + 1); return isoDay(date) }
 
@@ -272,6 +282,7 @@ export function ContentCreate({ notify, onGo, draft = null }) {
       setPostId(saved.id)
       if (saved.status === 'failed') { notify(saved.error || t('Publishing failed.'), 'error'); return }
       setDone(saved)
+      if (displayStatus(saved) === 'partial') { notify(partialMessage(saved), 'error'); return }
       notify(scheduleMode === 'now' ? (saved.status === 'published' ? t('Post published to your selected channels.') : t('Post sent to your selected channels.')) : t('Post added to the content calendar.'))
     } catch (failure) { notify(failure.message, 'error') } finally { setSaving(false) }
   }
@@ -281,7 +292,7 @@ export function ContentCreate({ notify, onGo, draft = null }) {
   const previewVariant = selected || variants[0] || { palette: 'lime', theme: 'YOUR / MESSAGE' }
   const previewImage = selected?.image || assets.find((asset) => asset.id && !asset.type.startsWith('video'))?.url || draft?.image
   const mediaType = selected?.media?.[0]?.type || ''
-  const previewProps = { caption, hashtags, platforms, palette: previewVariant.palette, theme: previewVariant.theme, format, imageUrl: mediaType.startsWith('video') ? selected.media[0].url : previewImage, mediaType }
+  const previewProps = { caption, hashtags, platforms, palette: previewVariant.palette, theme: previewVariant.theme, format, imageUrl: mediaType.startsWith('video') ? selected.media[0].url : previewImage, mediaType, media: selected?.media }
   const tagChoices = [...new Set([...suggestions, ...hashtags])]
   const isReelResult = variants[0]?.kind === 'reel'
 
@@ -297,7 +308,7 @@ export function ContentCreate({ notify, onGo, draft = null }) {
           {isReelResult
             ? <div className="db-center-heading"><Badge tone="blue">{t('1 reel')}</Badge><h2>{t('Your reel is ready.')}</h2><p>{t('Made from your prompt with Higgsfield. Keep it, or make another one from the same prompt.')}</p></div>
             : <div className="db-center-heading"><Badge tone="blue">{variants.length} {t('distinct direction')}{variants.length === 1 ? '' : 's'}</Badge><h2>{t('Choose an idea to refine.')}</h2><p>{t('Each route uses the same brief with a different visual and editorial angle.')}</p></div>}
-          <div className="db-variant-grid">{variants.map((variant) => <article className={`db-card db-variant-card ${variant.kind === 'reel' ? 'reel' : ''}`} key={variant.id}>{variant.kind === 'reel' && variant.media?.[0]?.url ? <video className="db-variant-photo db-variant-video" src={variant.media[0].url} poster={variant.image || undefined} controls muted loop playsInline /> : variant.image ? <img className="db-variant-photo" src={variant.image} alt="" /> : <CreativeArt palette={variant.palette} theme={variant.theme} compact />}<div><Badge tone="blue">{variant.angle}</Badge><p>{variant.caption}</p><div className="db-inline-tags">{variant.hashtags.map((tag) => <span key={tag}>#{tag}</span>)}</div><div className="db-library-logos">{platforms.map((platform) => <ChannelLogo platform={platform} key={platform} />)}</div><Button className="full" icon="arrow" onClick={() => choose(variant)}>{t('Refine this direction')}</Button></div></article>)}</div>
+          <div className="db-variant-grid">{variants.map((variant) => <article className={`db-card db-variant-card ${variant.kind === 'reel' ? 'reel' : ''}`} key={variant.id}>{variant.kind === 'reel' && variant.media?.[0]?.url ? <video className="db-variant-photo db-variant-video" src={variant.media[0].url} poster={variant.image || undefined} controls muted loop playsInline /> : variant.image ? <img className="db-variant-photo" src={variant.image} alt="" /> : <CreativeArt palette={variant.palette} theme={variant.theme} compact />}<div><Badge tone="blue">{variant.angle}</Badge>{format === 'Carousel' && variant.media?.length > 1 && <Badge tone="gray">{t('{n} slides', { n: variant.media.length })}</Badge>}<p>{variant.caption}</p><div className="db-inline-tags">{variant.hashtags.map((tag) => <span key={tag}>#{tag}</span>)}</div><div className="db-library-logos">{platforms.map((platform) => <ChannelLogo platform={platform} key={platform} />)}</div><Button className="full" icon="arrow" onClick={() => choose(variant)}>{t('Refine this direction')}</Button></div></article>)}</div>
           <div className="db-flow-actions"><Button variant="ghost" icon="back" onClick={() => setStep(0)}>{t('Back to brief')}</Button><Button variant="secondary" icon="refresh" onClick={generate}>{isReelResult ? t('Make another reel') : t('Regenerate all')}</Button></div>
         </>}
       </section>}
@@ -326,16 +337,16 @@ export function ContentCreate({ notify, onGo, draft = null }) {
         </section>
       </div>}
 
-      {step === 4 && (done ? <section className="db-card db-confirm-card"><img className="db-success-mascot" src="/brand/mark-success.svg" alt="" /><h2>{scheduleMode === 'now' ? (done.status === 'published' ? t('Your post is live.') : t('Your post is on its way.')) : t('Your post is scheduled.')}</h2><p>{scheduleMode === 'now' ? (done.status === 'published' ? t('Publishing to {channels} is complete.', { channels: platforms.join(', ') }) : t('Publishing to {channels} now.', { channels: platforms.join(', ') })) : `${date} ${t('at')} ${time} · ${platforms.join(', ')}`}</p>{done.error && <p className="db-warning">{done.error}</p>}<div><Button variant="secondary" icon="plus" onClick={reset}>{t('Create another')}</Button><Button icon="content" onClick={() => onGo('content')}>{t('Open content library')}</Button></div></section> : <div className="db-confirm-layout"><aside className="db-card db-final-preview"><span className="db-eyebrow">{t('The post')}</span><SocialPreview {...previewProps} /></aside><section className="db-card db-confirm-card"><span className="db-confirm-icon"><Icon name="send" size={25} /></span><h2>{scheduleMode === 'now' ? t('Ready to publish?') : t('Ready to schedule?')}</h2><p>{scheduleMode === 'now' ? (platforms.length === 1 ? t('This sends the post to 1 connected channel now.') : t('This sends the post to {n} connected channels now.', { n: platforms.length })) : t('This schedules the post for {date} at {time}.', { date, time })} {t('You can still go back and make changes.')}</p><div className="db-confirm-details"><span><b>{t(format)}</b> {t('format')}</span><span><b>{platforms.length}</b> {t('destinations')}</span><span><b>{hashtags.length}</b> {t('hashtags')}</span></div><div className="db-library-logos db-confirm-logos">{platforms.map((platform) => <ChannelLogo platform={platform} key={platform} />)}</div><div><Button variant="ghost" icon="back" onClick={() => setStep(3)}>{t('Back')}</Button><Button icon="check" disabled={saving} onClick={commit}>{saving ? (scheduleMode === 'now' ? t('Publishing…') : t('Saving…')) : (scheduleMode === 'now' ? t('Confirm & publish') : t('Confirm & schedule'))}</Button></div></section></div>)}
+      {step === 4 && (done ? <section className="db-card db-confirm-card"><img className="db-success-mascot" src="/brand/mark-success.svg" alt="" /><h2>{displayStatus(done) === 'partial' ? t('Your post is only partly live.') : scheduleMode === 'now' ? (done.status === 'published' ? t('Your post is live.') : t('Your post is on its way.')) : t('Your post is scheduled.')}</h2><p>{displayStatus(done) === 'partial' ? partialMessage(done) : scheduleMode === 'now' ? (done.status === 'published' ? t('Publishing to {channels} is complete.', { channels: platforms.join(', ') }) : t('Publishing to {channels} now.', { channels: platforms.join(', ') })) : `${date} ${t('at')} ${time} · ${platforms.join(', ')}`}</p>{done.error && <p className="db-warning">{done.error}</p>}<div><Button variant="secondary" icon="plus" onClick={reset}>{t('Create another')}</Button><Button icon="content" onClick={() => onGo('content')}>{t('Open content library')}</Button></div></section> : <div className="db-confirm-layout"><aside className="db-card db-final-preview"><span className="db-eyebrow">{t('The post')}</span><SocialPreview {...previewProps} /></aside><section className="db-card db-confirm-card"><span className="db-confirm-icon"><Icon name="send" size={25} /></span><h2>{scheduleMode === 'now' ? t('Ready to publish?') : t('Ready to schedule?')}</h2><p>{scheduleMode === 'now' ? (platforms.length === 1 ? t('This sends the post to 1 connected channel now.') : t('This sends the post to {n} connected channels now.', { n: platforms.length })) : t('This schedules the post for {date} at {time}.', { date, time })} {t('You can still go back and make changes.')}</p><div className="db-confirm-details"><span><b>{t(format)}</b> {t('format')}</span><span><b>{platforms.length}</b> {t('destinations')}</span><span><b>{hashtags.length}</b> {t('hashtags')}</span></div><div className="db-library-logos db-confirm-logos">{platforms.map((platform) => <ChannelLogo platform={platform} key={platform} />)}</div><div><Button variant="ghost" icon="back" onClick={() => setStep(3)}>{t('Back')}</Button><Button icon="check" disabled={saving} onClick={commit}>{saving ? (scheduleMode === 'now' ? t('Publishing…') : t('Saving…')) : (scheduleMode === 'now' ? t('Confirm & publish') : t('Confirm & schedule'))}</Button></div></section></div>)}
 
       {editingDesign && selected && <DesignEditor variant={selected} format={format} onClose={() => setEditingDesign(false)} onSave={(updated) => { setSelected(updated); setVariants((current) => current.map((item) => item.id === updated.id ? updated : item)); setEditingDesign(false); notify(t('Creative edits applied.')) }} />}
     </div>
   )
 }
 
-const STATUS_LABELS = { all: 'All', review: 'Awaiting approval', draft: 'Draft', scheduled: 'Scheduled', published: 'Published', failed: 'Failed', publishing: 'Publishing', claimed: 'Publishing' }
+const STATUS_LABELS = { all: 'All', review: 'Awaiting approval', draft: 'Draft', scheduled: 'Scheduled', published: 'Published', partial: 'Partially published', failed: 'Failed', publishing: 'Publishing', claimed: 'Publishing' }
 const statusLabel = (status) => t(STATUS_LABELS[status] || status)
-const statusTone = (status) => status === 'published' ? 'lime' : status === 'scheduled' ? 'blue' : status === 'review' ? 'orange' : status === 'failed' ? 'red' : 'gray'
+const statusTone = (status) => status === 'published' ? 'lime' : status === 'scheduled' ? 'blue' : status === 'review' || status === 'partial' ? 'orange' : status === 'failed' ? 'red' : 'gray'
 const channelLogo = (name) => `/social_logos/${String(name).toLowerCase().includes('facebook') ? 'facebook' : 'instagram'}.png`
 
 export function ContentLibrary({ notify, onGo }) {
@@ -346,8 +357,9 @@ export function ContentLibrary({ notify, onGo }) {
   const [detail, setDetail] = useState(null)
   const [busy, setBusy] = useState('')
   const records = posts.data || []
-  const filters = ['all', 'review', 'draft', 'scheduled', 'published', 'failed']
-  const visible = records.filter((item) => (filter === 'all' || item.status === filter) && `${item.title} ${item.caption}`.toLowerCase().includes(query.toLowerCase()))
+  const hasPartial = filter === 'partial' || records.some((item) => displayStatus(item) === 'partial')
+  const filters = ['all', 'review', 'draft', 'scheduled', 'published', ...(hasPartial ? ['partial'] : []), 'failed']
+  const visible = records.filter((item) => (filter === 'all' || displayStatus(item) === filter) && `${item.title} ${item.caption}`.toLowerCase().includes(query.toLowerCase()))
   const remove = async (id) => {
     setBusy('delete')
     try { await deletePost(id); posts.setData((current) => current.filter((item) => item.id !== id)); setDetail(null); notify(t('Post deleted.')) } catch (failure) { notify(failure.message, 'error') } finally { setBusy('') }
@@ -358,7 +370,8 @@ export function ContentLibrary({ notify, onGo }) {
       const updated = toPostRecord(await publishPost(id))
       posts.setData((current) => current.map((item) => item.id === id ? updated : item))
       setDetail(updated)
-      notify(updated.status === 'failed' ? (updated.error || t('Publishing failed.')) : updated.status === 'published' ? t('Post published.') : t('Publishing started — this can take a minute for video.'), updated.status === 'failed' ? 'error' : 'success')
+      const partial = displayStatus(updated) === 'partial'
+      notify(updated.status === 'failed' ? (updated.error || t('Publishing failed.')) : partial ? partialMessage(updated) : updated.status === 'published' ? t('Post published.') : t('Publishing started — this can take a minute for video.'), updated.status === 'failed' || partial ? 'error' : 'success')
     } catch (failure) { notify(failure.message, 'error') } finally { setBusy('') }
   }
   const approve = async (id) => {
@@ -376,11 +389,11 @@ export function ContentLibrary({ notify, onGo }) {
   return (
     <div className="db-page">
       <PageIntro eyebrow={t('Content library')} icon="content" title={t('Every idea, in one place.')} description={t('Review drafts, scheduled posts, and published work across every connected channel.')} actions={<Button icon="plus" onClick={() => onGo('create')}>{t('Create post')}</Button>} />
-      <div className="db-toolbar db-card"><div className="db-filter-pills">{filters.map((item) => <button className={filter === item ? 'active' : ''} onClick={() => setFilter(item)} key={item}>{statusLabel(item)}<span>{item === 'all' ? records.length : records.filter((record) => record.status === item).length}</span></button>)}</div><label className="db-toolbar-search"><Icon name="search" size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('Search content…')} /></label><Button variant="ghost" icon="refresh" disabled={posts.loading} onClick={refresh}>{t('Refresh')}</Button></div>
+      <div className="db-toolbar db-card"><div className="db-filter-pills">{filters.map((item) => <button className={filter === item ? 'active' : ''} onClick={() => setFilter(item)} key={item}>{statusLabel(item)}<span>{item === 'all' ? records.length : records.filter((record) => displayStatus(record) === item).length}</span></button>)}</div><label className="db-toolbar-search"><Icon name="search" size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('Search content…')} /></label><Button variant="ghost" icon="refresh" disabled={posts.loading} onClick={refresh}>{t('Refresh')}</Button></div>
       {posts.loading && !posts.data ? <LoadingState label={t('Loading your content…')} /> : posts.error && !posts.data ? <ErrorState error={posts.error} onRetry={posts.reload} /> : visible.length ? <div className="db-content-grid">{visible.map((item) => <article className="db-card db-content-card" key={item.id}>
         <button className="db-content-art" onClick={() => setDetail(item)}>
           {item.image ? <img className="db-library-shot" src={item.image} alt="" /> : <CreativeArt palette={item.palette} theme={item.theme || item.title.toUpperCase()} compact />}
-          <Badge tone={statusTone(item.status)}>{statusLabel(item.status)}</Badge>
+          <Badge tone={statusTone(displayStatus(item))}>{statusLabel(displayStatus(item))}</Badge>
         </button>
         <div className="db-content-card-body">
           <div className="db-content-meta"><span>{item.format}</span><span>·</span><span>{item.source}</span></div>
@@ -401,17 +414,17 @@ export function ContentLibrary({ notify, onGo }) {
               <div><b>{brand.name}</b><small>{detail.format} · {detail.platforms.join(' · ')}</small></div>
               <div className="db-library-logos">{detail.platforms.map((platform) => <img className="db-channel-logo" src={channelLogo(platform)} alt={platform} key={platform} />)}</div>
             </header>
-            {detail.image ? <img className="db-library-preview-shot" src={detail.image} alt="" /> : <CreativeArt palette={detail.palette} theme={detail.theme || detail.title.toUpperCase()} />}
+            {detail.format === 'Carousel' && detail.media?.length > 1 ? <SlideShow key={detail.id} media={detail.media} className="db-library-preview-shot" /> : detail.image ? <img className="db-library-preview-shot" src={detail.image} alt="" /> : <CreativeArt palette={detail.palette} theme={detail.theme || detail.title.toUpperCase()} />}
             <p><b>{brand.handle}</b> {detail.caption}{detail.hashtags.length ? ` ${detail.hashtags.map((tag) => `#${tag}`).join(' ')}` : ''}</p>
           </article>
           <div>
-            <Badge tone={statusTone(detail.status)}>{statusLabel(detail.status)}</Badge>
+            <Badge tone={statusTone(displayStatus(detail))}>{statusLabel(displayStatus(detail))}</Badge>
             <h3>{t('Post details')}</h3>
             <dl>
               <div><dt>{t('Format')}</dt><dd>{detail.format}</dd></div>
               <div><dt>{t('Created with')}</dt><dd>{detail.source}</dd></div>
               <div><dt>{t('Publishing')}</dt><dd>{detail.date ? `${detail.date} · ${detail.time}` : t('Not scheduled')}</dd></div>
-              <div><dt>{t('Channels')}</dt><dd className="db-detail-channels">{detail.platforms.map((platform) => <span key={platform}><img className="db-channel-logo" src={channelLogo(platform)} alt="" />{platform}</span>)}</dd></div>
+              <div><dt>{t('Channels')}</dt><dd className="db-detail-channels">{detail.platforms.map((platform) => { const result = detail.results?.[platform.toLowerCase()]; return <span key={platform}><img className="db-channel-logo" src={channelLogo(platform)} alt="" />{platform}{result && ` · ${result.status === 'published' ? t('Published') : t('Failed')}`}</span> })}</dd></div>
               {links.length > 0 && <div><dt>{t('Live')}</dt><dd className="db-detail-channels">{links.map(([platform, result]) => <a key={platform} href={result.permalink} target="_blank" rel="noreferrer">{platform === 'instagram' ? t('Instagram') : t('Facebook')} ↗</a>)}</dd></div>}
               {detail.error && <div><dt>{t('Last error')}</dt><dd>{detail.error}</dd></div>}
             </dl>
@@ -462,7 +475,7 @@ export function ContentCalendar({ notify, onGo, adsConnected = false }) {
         <header>
           <div><button onClick={() => move(-1)} aria-label={t('Previous month')}><Icon name="back" size={17} /></button><button onClick={() => setAnchor(thisMonth())}>{t('Today')}</button><button onClick={() => move(1)} aria-label={t('Next month')}><Icon name="arrow" size={17} /></button></div>
           <h2>{month}{posts.loading ? t(' · loading…') : ''}</h2>
-          <div className="db-calendar-legend"><span><i className="lime" />{t('Published')}</span><span><i className="blue" />{t('Scheduled')}</span><span><i className="review" />{t('Awaiting approval')}</span><span><i className="campaign" />{t('Live campaign')}</span></div>
+          <div className="db-calendar-legend"><span><i className="lime" />{t('Published')}</span><span><i className="blue" />{t('Scheduled')}</span><span><i className="review" />{t('Awaiting approval')}</span><span><i className="partial" />{t('Partially published')}</span><span><i className="campaign" />{t('Live campaign')}</span></div>
         </header>
         <div className="db-weekdays">{weekdayShort().map((day) => <span key={day}>{day}</span>)}</div>
         <div className="db-month-grid">{cells.map(({ date: cellDate, muted }, index) => {
@@ -471,7 +484,7 @@ export function ContentCalendar({ notify, onGo, adsConnected = false }) {
           const running = muted ? [] : campaignsOn(dateKey)
           return <div className={`db-day ${muted ? 'muted' : ''} ${dateKey === todayKey ? 'today' : ''}`} key={`${dateKey}-${index}`}>
             <span>{cellDate.getDate()}</span>
-            {events.map((event) => <button className={`db-cal-post ${event.status}`} onClick={() => setSelected(event)} key={event.id}>
+            {events.map((event) => <button className={`db-cal-post ${displayStatus(event)}`} onClick={() => setSelected(event)} key={event.id}>
               {event.image ? <img src={event.image} alt="" /> : <CreativeArt compact palette={event.palette} theme={event.theme || event.title.toUpperCase()} />}
               <em><img src={channelLogo(event.platforms[0] || 'Instagram')} alt="" /><span><b>{event.title}</b><small>{event.time}</small></span></em>
             </button>)}
@@ -483,7 +496,7 @@ export function ContentCalendar({ notify, onGo, adsConnected = false }) {
       {selected && <Modal title={selected.title || selected.name} onClose={() => setSelected(null)} footer={<><Button variant="ghost" onClick={() => setSelected(null)}>{t('Close')}</Button>{campaignOpen ? <Button icon="arrow" onClick={() => { setSelected(null); onGo('campaigns') }}>{t('View campaign')}</Button> : <Button icon="edit" onClick={() => { setSelected(null); onGo('create', selected) }}>{t('Edit post')}</Button>}</>}>
         <div className="db-calendar-popover">
           {selected.image ? <img className="db-cal-modal-shot" src={selected.image} alt="" /> : <CreativeArt palette={selected.palette} theme={(selected.title || selected.name).toUpperCase().replace(' ', ' / ')} compact />}
-          <Badge tone={campaignOpen ? 'blue' : selected.status === 'published' ? 'lime' : selected.status === 'failed' ? 'red' : 'blue'}>{campaignOpen ? t(selected.delivery) : statusLabel(selected.status)}</Badge>
+          <Badge tone={campaignOpen ? 'blue' : displayStatus(selected) === 'partial' ? 'orange' : selected.status === 'published' ? 'lime' : selected.status === 'failed' ? 'red' : 'blue'}>{campaignOpen ? t(selected.delivery) : statusLabel(displayStatus(selected))}</Badge>
           {campaignOpen ? <p>{prettyDay(selected.start)} – {selected.end ? prettyDay(selected.end) : t('ongoing')} · {money(selected.budget, currency, 0)}{t('/day')} · {selected.leads} {t('leads')}</p> : <p>{prettyDay(selected.date)} {t('at')} {selected.time}{selected.format ? ` · ${t(selected.format)}` : ''}</p>}
           {!campaignOpen && <div>{selected.platforms.map((platform) => <span key={platform}><img src={channelLogo(platform)} alt="" /> {platform}</span>)}</div>}
         </div>

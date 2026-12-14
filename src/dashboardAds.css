@@ -37,3 +37,15 @@ html[data-theme='dark'] .db-ad-studio .db-creative-variants article.selected > b
 html[data-theme='dark'] .db-ad-studio .db-job-steps span.active i,
 html[data-theme='dark'] .db-ad-studio .db-flow-stepper li.active > span,
 html[data-theme='dark'] .db-ad-studio .db-preview-avatar { color: #f4f2ec; background: var(--db-lime); border-color: var(--db-lime); }
+
+.db-question-list > div button.move { flex: 0 0 auto; width: 30px; }
+html[data-theme] .db-dashboard .db-question-list > div button.move:hover { color: var(--app-ink); }
+.db-question-list > div button:disabled { opacity: .3; }
+.db-image-refine { display: flex; gap: 12px; margin-top: 12px; padding: 12px; border: 1px solid var(--db-stroke); border-radius: 12px; background: var(--db-panel-soft); }
+.db-image-refine > img { width: 84px; height: 84px; flex: 0 0 auto; border-radius: 8px; object-fit: cover; }
+.db-image-refine > div { min-width: 0; flex: 1; }
+.db-image-refine footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.db-table.campaigns { min-width: 940px; }
+.db-table.campaigns th,.db-table.campaigns td { padding-inline: 6px; white-space: nowrap; }
+.db-table.campaigns .db-table-name { min-width: 190px; white-space: normal; }
+.db-creative-variants article .db-text-action { font-size: 11px; }

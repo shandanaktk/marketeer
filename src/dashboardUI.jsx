@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { t } from './i18n.js'
 import { useBrand } from './brandContext.js'
 import { MacherLoader } from './MacherBrand.jsx'
@@ -23,6 +23,7 @@ export function Icon({ name, size = 18 }) {
     search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
     bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>,
     plus: <path d="M12 5v14M5 12h14" />, minus: <path d="M5 12h14" />,
+    up: <path d="m6 15 6-6 6 6" />, down: <path d="m6 9 6 6 6-6" />,
     arrow: <><path d="M5 12h14M14 7l5 5-5 5" /></>, back: <><path d="M19 12H5M10 17l-5-5 5-5" /></>,
     spark: <path d="M12 2c.4 5.7 3.7 9 9 9.5-5.3.5-8.6 3.8-9 9.5-.4-5.7-3.7-9-9-9.5C8.3 11 11.6 7.7 12 2Z" />,
     more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
@@ -105,8 +106,30 @@ export function CreativeArt({ palette = 'lime', theme, compact = false, imageUrl
   )
 }
 
-export function SocialPreview({ caption, hashtags = [], platforms = ['Instagram'], palette = 'lime', theme, imageUrl, format = 'Post', mediaType = '' }) {
+// The files a carousel publishes, in order: everything but SVGs, at most ten (the same rule as the publisher).
+const slidesOf = (media) => (media || []).filter((item) => item.url && !String(item.type).startsWith('image/svg')).slice(0, 10)
+
+export function SlideShow({ media, className }) {
+  const [index, setIndex] = useState(0)
+  const slides = slidesOf(media)
+  const current = Math.min(index, slides.length - 1)
+  const slide = slides[current]
+  if (!slide) return null
+  const move = (offset) => setIndex((current + offset + slides.length) % slides.length)
+  const label = t('Slide {i} of {n}', { i: current + 1, n: slides.length })
+  return (
+    <div className="db-slides">
+      {String(slide.type).startsWith('video') ? <video className={className} src={slide.url} muted controls playsInline /> : <img className={className} src={slide.url} alt={label} />}
+      <button type="button" className="prev" onClick={() => move(-1)} aria-label={t('Previous slide')}><Icon name="back" size={16} /></button>
+      <button type="button" className="next" onClick={() => move(1)} aria-label={t('Next slide')}><Icon name="arrow" size={16} /></button>
+      <span aria-hidden="true">{current + 1} / {slides.length}</span>
+    </div>
+  )
+}
+
+export function SocialPreview({ caption, hashtags = [], platforms = ['Instagram'], palette = 'lime', theme, imageUrl, format = 'Post', mediaType = '', media }) {
   const brand = useBrand()
+  const carousel = format === 'Carousel' && slidesOf(media).length > 1
   const isVideo = String(mediaType).startsWith('video')
   return (
     <article className={`db-social-preview ${format.toLowerCase()}`}>
@@ -115,7 +138,7 @@ export function SocialPreview({ caption, hashtags = [], platforms = ['Instagram'
         <div><b>{brand.handle}</b><small>{format}</small></div>
         <span className="db-library-logos">{platforms.map((platform) => <ChannelLogo platform={platform} key={platform} />)}</span>
       </header>
-      {imageUrl ? (isVideo ? <video className="db-preview-shot" src={imageUrl} muted loop autoPlay playsInline /> : <img className="db-preview-shot" src={imageUrl} alt="" />) : <CreativeArt palette={palette} theme={theme} />}
+      {carousel ? <SlideShow media={media} className="db-preview-shot" /> : imageUrl ? (isVideo ? <video className="db-preview-shot" src={imageUrl} muted loop autoPlay playsInline /> : <img className="db-preview-shot" src={imageUrl} alt="" />) : <CreativeArt palette={palette} theme={theme} />}
       <div className="db-preview-actions" aria-hidden="true">
         <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 4.6-7 9-7 9Z" /></svg>
         <svg viewBox="0 0 24 24"><path d="M6 17.5 4.5 20.5 7 19.2A8.5 8.5 0 1 0 6 17.5Z" /></svg>

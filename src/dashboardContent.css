@@ -155,3 +155,11 @@ html[data-theme='light'] .db-prompt-box textarea { color: #151514; }
 .db-variant-card.reel { max-width: 380px; margin-inline: auto; }
 .db-variant-video { height: 460px; object-fit: contain; background: #0d0c0b; }
 video.db-edit-shot { height: 260px; background: #0d0c0b; }
+
+/* Carousel preview: one slide at a time with arrows and a counter. */
+.db-slides { position: relative; }
+.db-slides > button { position: absolute; top: 50%; display: grid; width: 32px; height: 32px; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; background: rgba(0,0,0,.55); transform: translateY(-50%); }
+.db-slides > button.prev { left: 8px; }
+.db-slides > button.next { right: 8px; }
+.db-slides > span { position: absolute; top: 8px; right: 8px; padding: 3px 9px; border-radius: 20px; color: #fff; font-size: 11px; background: rgba(0,0,0,.6); }
+.db-calendar-legend i.partial, .db-cal-post.partial::after { background: #d8315b; }

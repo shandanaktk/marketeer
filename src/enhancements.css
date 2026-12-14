@@ -444,3 +444,17 @@ button.db-vacancy-title:hover b { text-decoration: underline; }
 .db-logo-upload.compact > div small:first-of-type { display: none; }
 .db-kb-name { display: flex; align-items: center; gap: 12px; }
 .db-kb-name-logo { width: auto; max-width: 120px; height: 40px; padding: 4px; border-radius: 8px; object-fit: contain; background: #fff; }
+
+/* Knowledge Base overview: collapsible sections. */
+.db-kb-section > summary { display: flex; align-items: center; gap: 12px; padding: 14px 18px; cursor: pointer; list-style: none; }
+.db-kb-section > summary::-webkit-details-marker { display: none; }
+.db-kb-section > summary > span { display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 10px; color: var(--db-lime); background: color-mix(in srgb,var(--db-lime) 10%,transparent); }
+.db-kb-section > summary > h3 { flex: 1; margin: 0; font-size: 16px; }
+.db-kb-section > summary > svg { transition: transform .2s ease; }
+.db-kb-section[open] > summary > svg { transform: rotate(180deg); }
+.db-kb-section > div { display: grid; gap: 12px; padding: 0 18px 18px; }
+.db-kb-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin: 0; }
+.db-kb-settings > div { padding: 10px 0; border-top: 1px solid var(--app-line); }
+.db-kb-settings dt { color: var(--app-muted); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.db-kb-settings dd { margin: 5px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .db-kb-settings { grid-template-columns: 1fr; } }
