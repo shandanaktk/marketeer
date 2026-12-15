@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { t } from './i18n.js'
+import { isCustomPeriod, isoDate, periodLabel } from './period.js'
 import { useBrand } from './brandContext.js'
 import { MacherLoader } from './MacherBrand.jsx'
 
@@ -190,4 +191,29 @@ export function LoadingState({ label }) {
 
 export function ErrorState({ error, onRetry }) {
   return <div className="db-empty"><span><Icon name="info" size={25} /></span><h3>{t('Couldn’t load this')}</h3><p>{error?.message || t('Something went wrong.')}</p>{onRetry && <Button variant="secondary" icon="refresh" onClick={() => onRetry()}>{t('Try again')}</Button>}</div>
+}
+
+// ── Reporting period: the usual presets plus a custom start and end date ─────
+export function PeriodPicker({ value, onChange, presets, label }) {
+  const today = new Date()
+  const earliest = new Date(today.getFullYear(), today.getMonth() - 37, today.getDate())
+  const custom = isCustomPeriod(value)
+  const [open, setOpen] = useState(custom)
+  const [from, setFrom] = useState(custom ? value.split(':')[1] : isoDate(new Date(today.getFullYear(), today.getMonth() - 1, today.getDate())))
+  const [to, setTo] = useState(custom ? value.split(':')[2] : isoDate(today))
+  const valid = from && to && from <= to && to <= isoDate(today) && from >= isoDate(earliest)
+  const choose = (next) => { if (next === 'custom') { setOpen(true); return } setOpen(false); onChange(next) }
+  return <div className="db-period-picker">
+    <label className="db-field"><span>{label}</span>
+      <select value={open || custom ? 'custom' : value} onChange={(event) => choose(event.target.value)}>
+        {presets.map(([id, text]) => <option value={id} key={id}>{t(text)}</option>)}
+        <option value="custom">{custom ? periodLabel(value, presets) : t('Custom range…')}</option>
+      </select>
+    </label>
+    {open && <div className="db-period-range">
+      <label><span>{t('From')}</span><input type="date" value={from} min={isoDate(earliest)} max={to || isoDate(today)} onChange={(event) => setFrom(event.target.value)} /></label>
+      <label><span>{t('To')}</span><input type="date" value={to} min={from || isoDate(earliest)} max={isoDate(today)} onChange={(event) => setTo(event.target.value)} /></label>
+      <Button variant="secondary" icon="check" disabled={!valid} onClick={() => onChange(`range:${from}:${to}`)}>{t('Apply')}</Button>
+    </div>}
+  </div>
 }

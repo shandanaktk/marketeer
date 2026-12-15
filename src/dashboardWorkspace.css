@@ -51,3 +51,11 @@ html[data-theme] .db-settings .db-section-heading > span { color: var(--db-lime)
 /* Inline selectors for multi-account Meta and publishing connections. */
 .db-fact-select { max-width: 100%; margin-top: 2px; padding: 4px 8px; border: 1px solid var(--db-stroke); border-radius: 8px; color: inherit; font: inherit; font-size: 13px; background: var(--db-panel-soft); }
 .db-connect-list .db-fact-select { display: block; margin-top: 6px; font-size: 12px; }
+
+/* Reporting period: presets + custom start/end dates (Campaigns, Reports). */
+.db-period-picker { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.db-period-picker > .db-field { min-width: 170px; }
+.db-period-range { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.db-period-range label { display: grid; gap: 4px; color: var(--db-copy-faint); font-size: 11.5px; font-weight: 600; }
+.db-period-range input { height: 38px; padding: 0 10px; border: 1px solid var(--db-stroke); border-radius: 10px; color: var(--app-ink); font: inherit; font-size: 13px; background: rgba(var(--app-contrast-rgb),.035); }
+html[data-theme='light'] .db-period-range input { color: #1e1b18; }

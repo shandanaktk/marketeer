@@ -1694,4 +1694,11 @@ export default {
   'Hiring countries (ad targeting)': 'Einstellungsländer (Anzeigen-Targeting)',
   'Lead form type': 'Art des Lead-Formulars',
   'Launch status': 'Startstatus',
+  // Reporting period, reach, live count (client update 2)
+  'Custom range…': 'Eigener Zeitraum…',
+  'From': 'Von',
+  'To': 'Bis',
+  'Reach': 'Reichweite',
+  'People who saw it at least once': 'Personen, die es mindestens einmal gesehen haben',
+  'Live in Meta': 'Aktiv in Meta',
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { formatDate, formatDateTime, formatNumber, stepLabel, t } from './i18n.js'
 import { compact, importVacancy, redraftVacancy, relaunchVacancy, currencySymbol, getAdsStatus, getKnowledge, getReporting, listVacancies, money, relativeTime, saveKnowledge, uploadMedia, useResource } from './api.js'
 import { RADII } from './countries.js'
-import { Badge, Button, EmptyState, ErrorState, Field, Icon, LoadingState, Modal, PageIntro, Toggle } from './dashboardUI.jsx'
+import { Badge, Button, EmptyState, ErrorState, Field, Icon, LoadingState, Modal, PageIntro, PeriodPicker, Toggle } from './dashboardUI.jsx'
 import { clientTokens, resolveClientColor, useLogoColor } from './clientColors.js'
 
 // The workspace (client) colour: what drives the logo head and dot, buttons, tabs and active states.
@@ -497,7 +497,7 @@ export function VacanciesView({ notify, onGo }) {
   </div>
 }
 
-const WINDOWS = { 7: 'last_7d', 30: 'last_30d', 90: 'last_90d' }
+const REPORT_PERIODS = [['last_7d', 'Last 7 days'], ['last_30d', 'Last 30 days'], ['last_90d', 'Last 90 days']]
 const REFRESH_MS = 30 * 60 * 1000
 
 function bucketSeries(series, buckets = 12) {
@@ -524,9 +524,9 @@ function trend(value, { lowerIsBetter = false, points = false } = {}) {
 }
 
 export function ReportingView({ notify, connected, loadingStatus, onManage }) {
-  const [windowDays, setWindowDays] = useState('30')
+  const [period, setPeriod] = useState('last_30d')
   const [level, setLevel] = useState('Campaigns')
-  const report = useResource((options) => (connected ? getReporting({ datePreset: WINDOWS[windowDays], refresh: options?.refresh }) : Promise.resolve(null)), [windowDays, connected])
+  const report = useResource((options) => (connected ? getReporting({ datePreset: period, refresh: options?.refresh }) : Promise.resolve(null)), [period, connected])
   const { data, reload } = report
   useEffect(() => {
     if (!connected) return undefined
@@ -541,7 +541,7 @@ export function ReportingView({ notify, connected, loadingStatus, onManage }) {
   const currency = data?.currency || 'CHF'
 
   return <div className="db-page db-srs-page">
-    <PageIntro eyebrow={t('Meta performance')} icon="campaigns" title={t('Every result, traced back to the vacancy.')} description={t('Automatically refreshed Meta Insights across vacancy, campaign, and ad levels.')} actions={<><Field label={t('Reporting window')}><select value={windowDays} onChange={(event) => setWindowDays(event.target.value)}><option value="7">{t('Last 7 days')}</option><option value="30">{t('Last 30 days')}</option><option value="90">{t('Last 90 days')}</option></select></Field><Button className="db-refresh-button" variant="secondary" icon="refresh" disabled={!connected || report.loading} onClick={refresh}>{report.loading && data ? t('Refreshing…') : t('Refresh')}</Button></>} />
+    <PageIntro eyebrow={t('Meta performance')} icon="campaigns" title={t('Every result, traced back to the vacancy.')} description={t('Automatically refreshed Meta Insights across vacancy, campaign, and ad levels.')} actions={<><PeriodPicker label={t('Reporting window')} value={period} onChange={setPeriod} presets={REPORT_PERIODS} /><Button className="db-refresh-button" variant="secondary" icon="refresh" disabled={!connected || report.loading} onClick={refresh}>{report.loading && data ? t('Refreshing…') : t('Refresh')}</Button></>} />
     {!connected ? (loadingStatus ? <LoadingState label={t('Checking your Meta connection…')} /> : <EmptyState icon="campaigns" title={t('Connect Meta Ads to see reporting')} body={t('Campaign results appear here, traced back to the vacancy that created them.')} action={<Button icon="link" onClick={onManage}>{t('Connect Meta Ads')}</Button>} />) : !data ? (report.error ? <ErrorState error={report.error} onRetry={report.reload} /> : <LoadingState label={t('Loading Meta Insights…')} />) : <>
       <div className="db-report-status"><span><i /> {t('Meta data synced')}</span><small>{t('Automatic refresh every 30 minutes · Updated')} {relativeTime(data.fetched_at).toLowerCase()}</small></div>
       <section className="db-report-metrics">{[

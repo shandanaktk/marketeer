@@ -17,10 +17,11 @@ const SCREENS = ['Dashboard.jsx', 'AdsWorkspace.jsx', 'ContentWorkspace.jsx', 'S
 // Not interface language: proper names, products, abbreviations, demo data, and German example phrases.
 const NAMES = new Set(['Alex Kim', 'Apple', 'Google', 'Facebook', 'Instagram', 'Meta', 'Meta Ads', 'Jamie Lee', 'MARKETEER / SETUP', 'MARKETEER AI', 'Marketeer',
   'Marketeer.', 'M↗', '⇧ N', 'Polymechaniker/in EFZ', 'Schwyz', 'Personal Sigma.', 'PERSONAL SIGMA SCHWYZ', '© 2026 Marketeer · Personal Sigma Schwyz AG',
-  'CPC', 'CPL', 'CTR', 'CPM', 'Higgsfield', 'Story', 'Reel', 'Jetzt bewerben', 'Traumjob', 'Escape', 'Enter', 'Tab', 'Home', 'End', 'ArrowDown', 'ArrowUp'])
+  'CPC', 'CPL', 'CTR', 'CPM', 'Higgsfield', 'Story', 'Reel', 'Jetzt bewerben', 'Traumjob', 'Escape', 'Enter', 'Tab', 'Home', 'End', 'ArrowDown', 'ArrowUp',
+  'MACHER.KI / SETUP', 'MACHER.KI', 'macher.ki.', '© 2026 macher.ki · Personal Sigma Schwyz AG'])
 // German words that are spelled exactly like the English source.
 const SAME_IN_GERMAN = new Set(['Budget', 'Details', 'Format', 'Hashtags', 'Emojis', 'Logo', 'Name', 'Status', 'Radius', 'Position', 'Lead', 'Leads',
-  'Optional', 'Person', 'Regional', 'Hybrid', 'Mission', 'Website', 'Traffic', 'Smart', 'Dashboard', 'Feed'])
+  'Optional', 'Person', 'Regional', 'Hybrid', 'Mission', 'Website', 'Traffic', 'Smart', 'Dashboard', 'Feed', 'Text'])
 
 // A literal looks like interface text: starts with a capital letter, has a lowercase letter, no code-ish characters.
 const looksLikeUi = (s) => /^[A-Z][^]*[a-z]/.test(s) && s.length >= 3 && !/[{}<>=_/\\]|^[A-Z][a-z]+[A-Z]|^https?:|\.(js|jsx|css|png|svg)$/.test(s) && !/^[A-Z_]+$/.test(s)
