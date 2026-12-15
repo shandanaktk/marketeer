@@ -230,6 +230,8 @@ export const getDaily = ({ datePreset = 'last_14d', campaignId } = {}) => get('/
 export const getReporting = ({ datePreset = 'last_30d', refresh = false } = {}) => get('/api/v1/reporting', { date_preset: datePreset, refresh: refresh || undefined })
 export const getLeads = () => get('/api/v1/leads')
 export const updateLead = (id, body) => patch(`/api/v1/leads/${id}`, body)
+// Lead statuses: the built-in four plus the workspace's own (create, rename, delete).
+export const saveLeadStatuses = (custom) => put('/api/v1/leads/statuses', { custom })
 export const syncLeads = () => post('/api/v1/leads/sync')
 export const getOptimize = ({ folderId, refresh } = {}) => get('/api/v1/meta/ads/optimize', { folder_id: folderId, refresh: refresh || undefined })
 export const setOptimizeMode = (mode) => post('/api/v1/meta/ads/optimize/mode', { mode })

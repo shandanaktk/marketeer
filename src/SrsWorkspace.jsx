@@ -217,7 +217,7 @@ function KnowledgePreview({ data, savedAt }) {
     ['Special ad category', t(rules.category)],
     ['Photography', data.visual.imageStyle],
     ['Typography', data.visual.typeStyle],
-    ['Launch status', t('Created paused — nothing spends until you activate it')],
+    ['Launch status', t('Every campaign is reviewed and launched by you')],
     ['Budget pacing', rules.optimize ? t('On') : t('Off')],
   ].filter(([, value]) => value)
   return <div className="db-kb-preview">
@@ -345,8 +345,8 @@ function KnowledgeEditor({ initial, notify, onSaved }) {
 }
 
 function automationMessage(automation) {
-  if (automation?.auto) return t('The AI is building the campaign. It is created paused in Meta — nothing spends until you activate it.')
-  if (automation?.reason === 'connect_meta') return t('Vacancy imported. Connect Meta Ads and the AI builds its campaign (paused) automatically.')
+  if (automation?.auto) return t('The AI is preparing the campaign. When it is ready, open Review & launch: check and edit everything, then launch it.')
+  if (automation?.reason === 'connect_meta') return t('Vacancy imported. Connect Meta Ads and the AI prepares its campaign for your review.')
   if (automation?.reason === 'ai_not_configured') return t('Vacancy imported. AI generation is not configured on the server.')
   if (automation?.reason === 'already_running') return t('This vacancy’s campaign is already being built.')
   return automation?.reason ? t('Vacancy imported, but the campaign could not start: {reason}', { reason: automation.reason }) : t('Vacancy imported.')
@@ -354,7 +354,7 @@ function automationMessage(automation) {
 
 const vacancyTone = (status) => status === 'campaign live' ? 'lime' : status === 'drafting' ? 'blue' : status === 'ready' || status === 'paused' || status === 'in review' ? 'orange' : 'gray'
 const SOURCES = [['auto', 'Detect automatically'], ['own', 'Our vacancy'], ['client', 'Client vacancy']]
-const IMPORT_STEPS = ['Reading the vacancy page…', 'Extracting the role, tasks and profile…', 'Writing it to your template…', 'Creating the campaign paused in Meta…']
+const IMPORT_STEPS = ['Reading the vacancy page…', 'Extracting the role, tasks and profile…', 'Writing it to your template…', 'Preparing the campaign for your review…']
 
 // The required template choice on the import step (a preselected suggestion counts: it is visible and can be changed).
 function TemplateChoice({ templates, value, onChange, disabled, highlight, onGo }) {
@@ -459,16 +459,31 @@ export function VacanciesView({ notify, onGo }) {
     }
   }
 
+  // MA-09: a prepared campaign opens in the review screen (texts, images, location, lead form, budget, duration,
+  // placements); it is launched from there, never automatically.
+  const review = async (vacancy) => {
+    let jobId = vacancy.draft?.job_id
+    if (vacancy.launch_failed || !jobId) {
+      setBusy(vacancy.id)
+      try {
+        const updated = await relaunchVacancy(vacancy.id)
+        replace(updated)
+        jobId = updated.automation?.job_id
+        if (!jobId) { notify(automationMessage(updated.automation)); return }
+      } catch (failure) { notify(failure.message, 'error'); return } finally { setBusy('') }
+    }
+    onGo('adstudio', { jobId, vacancyId: vacancy.id })
+  }
   const action = (vacancy) => {
     if (vacancy.status === 'drafting') return <span className="db-ai-working small"><i /> {t('AI working')}</span>
     if (LIVE.includes(vacancy.status)) return <Button variant="secondary" icon="edit" onClick={() => onGo('campaigns', { campaignId: vacancy.campaign_id, name: vacancy.campaign })}>{t('Edit campaign')}</Button>
     if (vacancy.draft?.waiting_for_meta) return <Button variant="soft" icon="link" onClick={() => onGo('connections')}>{t('Connect Meta')}</Button>
-    if (vacancy.launch_failed || vacancy.status === 'in review') return <Button icon="refresh" disabled={busy === vacancy.id} onClick={() => act(vacancy, relaunchVacancy, t('Creating the campaign for {title} again (paused).', { title: vacancy.title }))}>{busy === vacancy.id ? t('Starting…') : vacancy.launch_failed ? t('Retry') : t('Create paused')}</Button>
+    if (vacancy.launch_failed || vacancy.status === 'in review') return <Button icon="edit" disabled={busy === vacancy.id} onClick={() => review(vacancy)}>{busy === vacancy.id ? t('Opening…') : t('Review & launch')}</Button>
     return <Button variant="soft" icon="spark" disabled={busy === vacancy.id} onClick={() => act(vacancy, redraftVacancy, t('The AI is building the campaign for {title}.', { title: vacancy.title }))}>{busy === vacancy.id ? t('Starting…') : t('Generate campaign')}</Button>
   }
 
   return <div className="db-page db-srs-page">
-    <PageIntro eyebrow={t('Vacancy input')} icon="file" title={t('Paste a vacancy link. The AI does the rest.')} description={t('Import a vacancy from your own website or straight from a client, and choose a campaign template. The complete Meta campaign is generated to that template and created paused — nothing spends until you activate it.')} />
+    <PageIntro eyebrow={t('Vacancy input')} icon="file" title={t('Paste a vacancy link. The AI does the rest.')} description={t('Import a vacancy from your own website or straight from a client, and choose a campaign template. The complete Meta campaign is prepared to that template; you review it, edit anything, and launch it yourself.')} />
     <form className="db-card db-vacancy-import" onSubmit={submit}>
       <div className="db-import-row">
         <label className="db-import-url"><Icon name="link" size={18} /><input type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder={t('https://… link to the vacancy')} disabled={importing} aria-label={t('Vacancy link')} /></label>
@@ -483,7 +498,7 @@ export function VacanciesView({ notify, onGo }) {
       {(hasInput || askTemplate) && knowledge.data && <TemplateChoice templates={templates} value={chosenTemplate} onChange={(id) => { setTemplateId(id); setAskTemplate(false) }} disabled={importing} highlight={askTemplate} onGo={onGo} />}
       {(hasInput || askTemplate) && knowledge.data && !logo && <p className="db-helper"><Icon name="image" size={13} /> {t('No logo saved yet — the images are generated without one. Add it in the Knowledge Base or in brand settings.')}</p>}
       {importing && <p className="db-ai-working"><i /> {t(IMPORT_STEPS[importStep])}</p>}
-      <footer><Icon name="spark" size={14} /> {t('From the link: vacancy text, ad copy written to your template, images with your logo, Employment audience, a lead form with screening questions, budget — all created paused in Meta. You activate it under Campaigns.')}</footer>
+      <footer><Icon name="spark" size={14} /> {t('From the link: vacancy text, ad copy written to your template, images with your logo, Employment audience, a lead form with screening questions, budget — prepared for your review. You edit and launch it.')}</footer>
     </form>
     <section className="db-card db-vacancy-table"><header><div><h2>{t('Vacancy pipeline')}</h2><p>{t('Each vacancy stays linked to its generated campaign and results.')}</p></div><Badge tone="blue">{list.length === 1 ? t('1 role') : t('{n} roles', { n: list.length })}</Badge></header>
       {vacancies.loading && !vacancies.data ? <LoadingState label={t('Loading vacancies…')} /> : vacancies.error && !vacancies.data ? <ErrorState error={vacancies.error} onRetry={vacancies.reload} /> : list.length ? <div className="db-table-wrap"><table className="db-table"><thead><tr><th>{t('Vacancy')}</th><th>{t('Status')}</th><th>{t('Campaign')}</th><th>{t('Applicants')}</th><th>{t('CPL')}</th><th>{t('Updated')}</th><th aria-label={t('Actions')} /></tr></thead><tbody>{list.map((vacancy) => <tr key={vacancy.id}>
@@ -491,7 +506,7 @@ export function VacanciesView({ notify, onGo }) {
         <td><Badge tone={vacancy.launch_failed && !vacancy.launch_needs_person ? 'blue' : vacancyTone(vacancy.status)}>{t(vacancy.launch_failed ? (vacancy.launch_needs_person ? 'needs you' : 'AI working') : vacancy.status)}</Badge></td>
         <td><b>{t(vacancy.campaign)}</b>{vacancy.status === 'drafting' && <small>{vacancy.draft?.step_label ? stepLabel(vacancy.draft.step_label) : t('Starting')}{vacancy.draft?.percent ? ` · ${vacancy.draft.percent}%` : ''}</small>}{vacancy.status === 'ready' && vacancy.draft?.error && <small className="db-warning">{vacancy.draft.error}</small>}{vacancy.launch_failed && vacancy.launch_retry_at && <small className="db-ai-fixed"><Icon name="refresh" size={12} /> {t(vacancy.launch_needs_person ? 'Only this step needs you; the AI launches by itself once it is done (next check {when}).' : 'The AI is still fixing what Meta refused — next try {when}.', { when: formatDateTime(vacancy.launch_retry_at) })}</small>}{vacancy.launch_repairs?.length > 0 && !vacancy.launch_failed && <small className="db-ai-fixed" title={vacancy.launch_repairs.join('\n')}><Icon name="spark" size={12} /> {t('The AI fixed what Meta refused: {list}', { list: vacancy.launch_repairs.join('; ') })}</small>}</td>
         <td>{vacancy.applicants || '—'}</td><td>{vacancy.cpl ? money(vacancy.cpl, currency) : '—'}</td><td>{relativeTime(vacancy.updated_at)}</td>
-        <td>{action(vacancy)}</td></tr>)}</tbody></table></div> : <EmptyState icon="file" title={t('No vacancies yet')} body={t('Paste a vacancy link above — the campaign is built from it and created paused.')} />}
+        <td>{action(vacancy)}</td></tr>)}</tbody></table></div> : <EmptyState icon="file" title={t('No vacancies yet')} body={t('Paste a vacancy link above — the campaign is prepared from it for your review.')} />}
     </section>
     {open && <VacancyDetail vacancy={open} onClose={() => setOpen(null)} />}
   </div>

@@ -54,6 +54,17 @@ html[data-theme='dark'] .db-campaign-detail .db-preview-avatar { color: #f4f2ec;
 .db-lead-status:not(.compact) ul { top: auto; bottom: calc(100% + 6px); }
 .db-status-menu i.contacted { background: #d8315b; }
 .db-status-menu i.qualified { background: #1b7a42; }
+.db-status-menu i.custom { background: #7c6fd6; }
+.db-status-manager ul { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.db-status-manager li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border: 1px solid var(--db-stroke); border-radius: 10px; background: var(--db-panel-soft); }
+.db-status-manager li i { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; background: #3a86c8; }
+.db-status-manager li i.contacted { background: #d8315b; }
+.db-status-manager li i.qualified { background: #1b7a42; }
+.db-status-manager li i.closed { background: #8a817c; }
+.db-status-manager li i.custom { background: #7c6fd6; }
+.db-status-manager li span { flex: 1; font-weight: 600; }
+.db-status-manager li small { color: var(--db-copy-faint); font-size: 11px; }
+.db-status-manager li input { flex: 1; min-width: 0; height: 32px; padding: 0 8px; border: 1px solid var(--db-stroke); border-radius: 8px; outline: 0; color: var(--db-copy); background: rgba(255,255,255,.035); font-weight: 600; }
 .db-status-menu i.closed { background: #8a817c; }
 .db-lead-detail { text-align: left; }
 .db-lead-head { display: flex; align-items: center; gap: 14px; }

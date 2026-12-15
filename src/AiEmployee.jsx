@@ -37,8 +37,8 @@ function RecruitmentLane({ status, onGo }) {
     {recruitment.drafting > 0
       ? <p className="db-ai-working"><i /> {t('Building and launching {n} campaigns…', { n: recruitment.drafting })}</p>
       : <dl className="db-ai-facts"><div><dt>{t('In progress')}</dt><dd>{recruitment.drafting}</dd></div><div><dt>{t('Needs attention')}</dt><dd>{recruitment.needs_attention}</dd></div><div><dt>{t('Live in Meta')}</dt><dd>{recruitment.live}</dd></div></dl>}
-    <p className="db-helper">{t('Paste a vacancy link and choose a campaign template: it is read, anonymised if it is a client’s, and created paused in Meta. You activate it under Campaigns.')}</p>
-    {!recruitment.meta_connected && <p className="db-warning">{t('Connect Meta Ads and every imported vacancy gets its campaign created (paused) automatically.')}</p>}
+    <p className="db-helper">{t('Paste a vacancy link and choose a campaign template: it is read, anonymised if it is a client’s, and prepared as a campaign for your review. You edit and launch it.')}</p>
+    {!recruitment.meta_connected && <p className="db-warning">{t('Connect Meta Ads and the AI prepares a campaign for every imported vacancy, ready for your review.')}</p>}
     <footer><span>{t('Campaign, ad set, ads, creatives, lead form and budget.')}</span>{recruitment.meta_connected ? <Button variant="secondary" icon="link" onClick={() => onGo('vacancies')}>{t('Import vacancy')}</Button> : <Button variant="secondary" icon="link" onClick={() => onGo('connections')}>{t('Connect Meta')}</Button>}</footer>
   </article>
 }
@@ -76,7 +76,7 @@ function CampaignRow({ vacancy, onRetry, onRelaunch, busy }) {
       {drafting && <div className="db-progress"><i style={{ width: `${draft.percent || 8}%` }} /></div>}
     </div>
     <div className="db-review-actions">
-      {!drafting && relaunch && <Button icon="refresh" disabled={busy} onClick={onRelaunch}>{busy ? t('Starting…') : vacancy.launch_failed ? t('Retry launch') : t('Launch')}</Button>}
+      {!drafting && relaunch && <Button icon="edit" disabled={busy} onClick={onRelaunch}>{busy ? t('Opening…') : t('Review & launch')}</Button>}
       {!drafting && !relaunch && <Button variant="secondary" icon="refresh" disabled={busy} onClick={onRetry}>{busy ? t('Starting…') : t('Try again')}</Button>}
     </div>
   </article>
@@ -134,7 +134,8 @@ export function AiEmployee({ onGo, notify }) {
     return result
   }, (result) => t('{n} posts approved.', { n: result.approved }))
   const retry = (vacancy) => act(`draft-${vacancy.id}`, async () => { await redraftVacancy(vacancy.id); await Promise.all([reloadInbox(), reloadStatus()]) }, t('The AI is building the campaign again.'))
-  const relaunch = (vacancy) => act(`draft-${vacancy.id}`, async () => { await relaunchVacancy(vacancy.id); await Promise.all([reloadInbox(), reloadStatus()]) }, t('Launching the campaign again.'))
+  // MA-09: a prepared campaign opens in the review screen; it is launched from there.
+  const relaunch = (vacancy) => act(`draft-${vacancy.id}`, async () => { const updated = await relaunchVacancy(vacancy.id); const jobId = updated.automation?.job_id || vacancy.draft?.job_id; if (jobId) onGo('adstudio', { jobId, vacancyId: vacancy.id }); else await Promise.all([reloadInbox(), reloadStatus()]) }, null)
 
   if (!autopilot.data || !inbox.data) return <LoadingState label={t('Checking what the AI has prepared…')} />
   const { posts, campaigns, failed_posts: failed } = inbox.data
