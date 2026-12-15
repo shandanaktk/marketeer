@@ -1740,4 +1740,6 @@ export default {
   'Your audience responds best {best}. {n} days this week have nothing scheduled in that window.': 'Ihr Publikum reagiert am besten {best}. An {n} Tagen dieser Woche ist in diesem Zeitfenster noch nichts geplant.',
   'Nothing is scheduled for the next seven days. Plan a post to keep your channels active.': 'Für die nächsten sieben Tage ist nichts geplant. Planen Sie einen Beitrag, damit Ihre Kanäle aktiv bleiben.',
   '{n} of the next 7 days have posts scheduled. Add your best posting window to the Knowledge Base for sharper timing advice.': 'An {n} der nächsten 7 Tage sind Beiträge geplant. Hinterlegen Sie Ihr bestes Zeitfenster in der Wissensbasis für genauere Empfehlungen.',
+  'Enter the location the campaign should target, e.g. “Schwyz + 25 km” or “Ganze Schweiz”.': 'Geben Sie den Standort ein, auf den die Kampagne zielen soll, z. B. „Schwyz + 25 km“ oder „Ganze Schweiz“.',
+  'Meta doesn’t recognise the location “{place}”. Enter a city with a radius, e.g. “Schwyz + 25 km”, or a whole country, e.g. “Ganze Schweiz”.': 'Meta erkennt den Standort „{place}“ nicht. Geben Sie einen Ort mit Radius ein, z. B. „Schwyz + 25 km“, oder ein ganzes Land, z. B. „Ganze Schweiz“.',
 }

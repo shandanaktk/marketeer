@@ -264,7 +264,7 @@ export function ContentCreate({ notify, onGo, draft = null }) {
   const postBody = (action) => ({
     action, title: selected?.title, caption, hashtags, format, platforms,
     image: selected?.image || null, base_image: selected?.base_image || null, media: selected?.media || [],
-    palette: selected?.palette, theme: selected?.theme, design: selected?.design || {}, source: variants.length || draft?.source === 'AI' ? 'AI' : 'Manual',
+    palette: selected?.palette, theme: selected?.theme, design: selected?.design || {}, source: draft?.source === 'Autopilot' ? 'Autopilot' : variants.length || draft?.source === 'AI' ? 'AI' : 'Manual',
     prompt, angle: selected?.angle, scheduled_at: action === 'schedule' ? scheduledIso() : undefined,
   })
   const saveDraft = async () => {

@@ -40,7 +40,12 @@ export class ApiError extends Error {
 
 function messageOf(body, status) {
   const detail = body?.detail
-  if (typeof detail === 'string') return detail
+  if (typeof detail === 'string') {
+    // Known API messages in the interface language; others as sent.
+    const place = detail.match(/^Meta doesn't recognise the location “(.+)”\. Use a city name such as “Amsterdam \+ 40 km”\.$/)
+    if (place) return t('Meta doesn’t recognise the location “{place}”. Enter a city with a radius, e.g. “Schwyz + 25 km”, or a whole country, e.g. “Ganze Schweiz”.', { place: place[1] })
+    return t(detail)
+  }
   if (Array.isArray(detail)) return detail.map((item) => item?.msg?.replace(/^Value error, /, '')).filter(Boolean).join(' ') || 'Check the highlighted details.'
   if (detail?.message) {
     const text = detail.title ? `${detail.title}: ${detail.message}` : detail.message
