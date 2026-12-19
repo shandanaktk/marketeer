@@ -1,9 +1,29 @@
 import { useEffect, useMemo, useState } from 'react'
-import { formatDate, formatDateTime, formatNumber, stepLabel, t } from './i18n.js'
-import { compact, importVacancy, redraftVacancy, relaunchVacancy, currencySymbol, getAdsStatus, getKnowledge, getReporting, listVacancies, money, relativeTime, saveKnowledge, uploadMedia, useResource } from './api.js'
+import { TIMEZONE, formatNumber, stepLabel, t } from './i18n.js'
+import { archiveVacancy, compact, deleteVacancy, importVacancy, listVacanciesIn, redraftVacancy, relaunchVacancy, restoreVacancy, currencySymbol, getAdsStatus, getKnowledge, getReporting, money, saveKnowledge, uploadMedia, useResource } from './api.js'
 import { RADII } from './countries.js'
 import { Badge, Button, EmptyState, ErrorState, Field, Icon, LoadingState, Modal, PageIntro, PeriodPicker, Toggle } from './dashboardUI.jsx'
 import { clientTokens, resolveClientColor, useLogoColor } from './clientColors.js'
+
+// Swiss formats on every screen here, whatever the interface language: dd.MM.yyyy and 24-hour time (Europe/Zurich).
+function swissFormat(value, options) {
+  if (!value) return '—'
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('de-CH', { timeZone: TIMEZONE, hourCycle: 'h23', ...options }).format(date)
+}
+const swissDate = (value) => swissFormat(value, { day: '2-digit', month: '2-digit', year: 'numeric' })
+const swissDateTime = (value) => swissFormat(value, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+// "vor 5 Min." for the last two days, then the date itself.
+function swissRelative(value) {
+  if (!value) return '—'
+  const minutes = Math.round((Date.now() - new Date(value).getTime()) / 60000)
+  if (minutes < 1) return t('just now')
+  if (minutes < 60) return t('{n} min ago', { n: minutes })
+  if (minutes < 24 * 60) return t('{n} hr ago', { n: Math.round(minutes / 60) })
+  if (minutes < 48 * 60) return t('Yesterday')
+  return swissDate(value)
+}
 
 // The workspace (client) colour: what drives the logo head and dot, buttons, tabs and active states.
 // Explicit choice → logo colour → first brand colour → macher Lime (client-colour rules).
@@ -179,7 +199,7 @@ function savedWhen(iso) {
   const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
   if (minutes < 1) return t('Saved just now')
   if (minutes < 60) return t('Saved {n} min ago', { n: minutes })
-  return t('Saved {when}', { when: formatDateTime(iso) })
+  return t('Saved {when}', { when: swissDateTime(iso) })
 }
 
 function KbSection({ icon, title, open = false, children }) {
@@ -194,6 +214,8 @@ function KnowledgePreview({ data, savedAt }) {
     ['Voice', data.voice.tone],
     ['Personality', data.voice.personality],
     ['Languages', data.voice.languages],
+    ['Form of address', t(ADDRESS_LABEL[data.voice.address] || ADDRESS_LABEL.Sie)],
+    ['Emojis', t(EMOJI_LABEL[data.voice.emojis] || EMOJI_LABEL.few)],
     ['Audience', data.audience.primary],
     ['Also reaches', data.audience.secondary],
     ['Markets', data.audience.markets],
@@ -208,13 +230,16 @@ function KnowledgePreview({ data, savedAt }) {
   ].filter(([, value]) => value)
   const rules = data.metaRules
   const adSettings = [
-    ['Daily budget', money(rules.dailyBudget, undefined, 0)],
+    [rules.budgetType === 'lifetime' ? 'Total budget' : 'Daily budget', money(rules.dailyBudget, undefined, 0)],
     ['Duration', t('{n} days', { n: rules.duration })],
     ['Campaign objective', t(rules.objective)],
     ['Hiring city and radius', rules.city ? `${rules.city} + ${rules.radius} km` : ''],
     ['Hiring countries (ad targeting)', rules.countries],
     ['Lead form type', t(rules.leadForm)],
     ['Special ad category', t(rules.category)],
+    ['Standard lead form questions', (rules.defaultQuestions || []).filter((item) => item.enabled).map((item) => item.question).join(' · ') || t('None')],
+    ['Logo on images', data.visual.logoOnPosts ? (data.brand.logo ? t('On') : t('On, but no logo uploaded yet')) : t('Off')],
+    ['Company name on images', data.visual.showBrandName ? t('On') : t('Off')],
     ['Photography', data.visual.imageStyle],
     ['Typography', data.visual.typeStyle],
     ['Launch status', t('Every campaign is reviewed and launched by you')],
@@ -272,20 +297,68 @@ function LogoSettings({ draft, update }) {
   const choose = async (event) => {
     const file = event.target.files?.[0]
     if (!file) return
+    const first = !draft.brand.logo
     setUploading(true); setError('')
-    try { update('brand', 'logo', (await uploadMedia(file)).url) } catch (failure) { setError(failure.message) } finally { setUploading(false) }
+    try {
+      update('brand', 'logo', (await uploadMedia(file)).url)
+      // A first logo is meant to be used: switch it on (it can be switched off again right here).
+      if (first) update('visual', 'logoOnPosts', true)
+    } catch (failure) { setError(failure.message) } finally { setUploading(false); event.target.value = '' }
   }
-  const { logoOnPosts, logoPosition, logoSize } = draft.visual
+  const { logoOnPosts, logoPosition, logoSize, showBrandName } = draft.visual
+  const hasLogo = Boolean(draft.brand.logo)
+  const stamped = hasLogo && logoOnPosts
   return <div className="db-kb-logo">
-    <div className={`db-logo-stage ${logoPosition}`}>{draft.brand.logo ? <img src={draft.brand.logo} alt={t('Your logo')} style={{ width: `${{ Small: 22, Medium: 30, Large: 40 }[logoSize] || 30}%` }} /> : <span>{t('No logo yet')}</span>}<b>{t('YOUR MESSAGE')}</b></div>
+    <div className={`db-logo-stage ${logoPosition}`}>{stamped ? <img src={draft.brand.logo} alt={t('Your logo')} style={{ width: `${{ Small: 22, Medium: 30, Large: 40 }[logoSize] || 30}%` }} /> : showBrandName && draft.brand.name ? <em className="db-logo-stage-name">{draft.brand.name.toUpperCase()}</em> : <span>{hasLogo ? t('Logo switched off') : t('No logo yet')}</span>}<b>{t('YOUR MESSAGE')}</b></div>
     <div className="db-kb-logo-controls">
-      <Field label={t('Logo')} hint={t('PNG with a transparent background works best.')}><label className="db-file-button"><input type="file" accept="image/png,image/jpeg,image/webp" onChange={choose} />{uploading ? t('Uploading…') : draft.brand.logo ? t('Replace logo') : t('Upload logo')}</label></Field>
-      <Toggle checked={logoOnPosts} onChange={(value) => update('visual', 'logoOnPosts', value)} label={t('Logo on every post')} hint={t('Stamped on generated posts, stories, reels and ad images.')} />
-      <Field label={t('Position')}><div className="db-view-switch">{LOGO_POSITIONS.map(([id, label]) => <button type="button" className={logoPosition === id ? 'active' : ''} onClick={() => update('visual', 'logoPosition', id)} key={id}>{t(label)}</button>)}</div></Field>
-      <Field label={t('Size')}><div className="db-view-switch">{['Small', 'Medium', 'Large'].map((size) => <button type="button" className={logoSize === size ? 'active' : ''} onClick={() => update('visual', 'logoSize', size)} key={size}>{t(size)}</button>)}</div></Field>
+      <Field label={t('Logo')} hint={t('PNG with a transparent background works best.')}><label className="db-file-button"><input type="file" accept="image/png,image/jpeg,image/webp" onChange={choose} />{uploading ? t('Uploading…') : hasLogo ? t('Replace logo') : t('Upload logo')}</label></Field>
+      <Toggle checked={logoOnPosts} onChange={(value) => update('visual', 'logoOnPosts', value)} label={t('Show logo on images')} hint={t('Your logo is placed on generated posts, stories, reels and ad images.')} />
+      {logoOnPosts && !hasLogo && <p className="db-kb-logo-hint"><Icon name="info" size={14} /> {t('No logo uploaded yet — images are created without a logo until you upload one.')}</p>}
+      {logoOnPosts && <>
+        <Field label={t('Position')}><div className="db-view-switch">{LOGO_POSITIONS.map(([id, label]) => <button type="button" className={logoPosition === id ? 'active' : ''} onClick={() => update('visual', 'logoPosition', id)} key={id}>{t(label)}</button>)}</div></Field>
+        <Field label={t('Size')}><div className="db-view-switch">{['Small', 'Medium', 'Large'].map((size) => <button type="button" className={logoSize === size ? 'active' : ''} onClick={() => update('visual', 'logoSize', size)} key={size}>{t(size)}</button>)}</div></Field>
+      </>}
+      <Toggle checked={showBrandName} onChange={(value) => update('visual', 'showBrandName', value)} label={t('Show company name on images')} hint={t('Writes your company name on generated images. Switch it off if the logo already shows the name.')} />
       {error && <p className="db-warning">{error}</p>}
     </div>
   </div>
+}
+
+const ADDRESS_LABEL = { Sie: 'Formal (Sie)', Du: 'Informal (Du)' }
+const EMOJI_LABEL = { none: 'None', few: 'A few (1–2)', many: 'More' }
+const QUESTION_LIMIT = 5
+const QUESTION_LENGTH = 120
+
+// MA: the standard questions every lead form asks before the vacancy's own screening questions.
+function DefaultQuestionsEditor({ questions, onChange }) {
+  const [text, setText] = useState('')
+  const setOne = (index, patch) => onChange(questions.map((item, at) => (at === index ? { ...item, ...patch } : item)))
+  const move = (index, step) => {
+    const next = [...questions]
+    const [item] = next.splice(index, 1)
+    next.splice(index + step, 0, item)
+    onChange(next)
+  }
+  const add = () => {
+    const question = text.trim().slice(0, QUESTION_LENGTH)
+    if (!question || questions.length >= QUESTION_LIMIT) return
+    onChange([...questions, { question, enabled: true }]); setText('')
+  }
+  return <section className="db-default-questions">
+    <header><b>{t('Standard questions in every lead form')}</b><small>{t('These questions appear in every lead form before the vacancy-specific questions.')}</small></header>
+    {questions.length === 0 && <p className="db-helper">{t('No standard questions. Lead forms only ask the vacancy-specific questions.')}</p>}
+    <ol>{questions.map((item, index) => <li className={item.enabled ? '' : 'off'} key={index}>
+      <span className="db-question-number">{index + 1}</span>
+      <input value={item.question} maxLength={QUESTION_LENGTH} aria-label={t('Question {n}', { n: index + 1 })} onChange={(event) => setOne(index, { question: event.target.value })} />
+      <label className="db-question-enabled"><input type="checkbox" checked={item.enabled} onChange={(event) => setOne(index, { enabled: event.target.checked })} />{t('Active')}</label>
+      <button type="button" className="db-icon-button" disabled={index === 0} onClick={() => move(index, -1)} aria-label={t('Move question up')} title={t('Move up')}><Icon name="up" size={15} /></button>
+      <button type="button" className="db-icon-button" disabled={index === questions.length - 1} onClick={() => move(index, 1)} aria-label={t('Move question down')} title={t('Move down')}><Icon name="down" size={15} /></button>
+      <button type="button" className="db-icon-button" onClick={() => onChange(questions.filter((_, at) => at !== index))} aria-label={t('Remove question {n}', { n: index + 1 })} title={t('Remove')}><Icon name="trash" size={15} /></button>
+    </li>)}</ol>
+    {questions.length < QUESTION_LIMIT
+      ? <div className="db-inline-add"><input value={text} maxLength={QUESTION_LENGTH} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && (event.preventDefault(), add())} placeholder={t('Another standard question, e.g. “Do you have a driving licence?”')} /><Button icon="plus" onClick={add}>{t('Add question')}</Button></div>
+      : <p className="db-helper">{t('At most {n} standard questions — remove one to add another.', { n: QUESTION_LIMIT })}</p>}
+  </section>
 }
 
 function KnowledgeEditor({ initial, notify, onSaved }) {
@@ -308,6 +381,7 @@ function KnowledgeEditor({ initial, notify, onSaved }) {
   const save = async () => {
     if (!draft.brand.name.trim()) { notify(t('Add a brand name before saving.'), 'error'); setTab('brand'); return }
     if ((draft.campaignTemplates || []).some((item) => !item.name.trim())) { notify(t('Give every campaign template a name before saving.'), 'error'); setTab('templates'); return }
+    if ((draft.metaRules.defaultQuestions || []).some((item) => !item.question.trim())) { notify(t('Fill in or remove the empty standard question before saving.'), 'error'); setTab('metaRules'); return }
     setSaving(true)
     try {
       const result = await saveKnowledge(draft)
@@ -332,12 +406,12 @@ function KnowledgeEditor({ initial, notify, onSaved }) {
       <section className="db-card db-srs-editor">
         {tab === 'brand' && <><SectionHeading icon="target" title={t('Identity')} copy={t('The facts a stranger should be able to repeat after one look at your work.')} /><div className="db-form-grid two"><Field label={t('Brand name')}><input value={draft.brand.name} onChange={(event) => update('brand', 'name', event.target.value)} /></Field><Field label={t('Logo')}><LogoUpload compact value={draft.brand.logo} onChange={(url) => update('brand', 'logo', url)} /></Field><Field label={t('Website')}><input value={draft.brand.website} onChange={(event) => update('brand', 'website', event.target.value)} /></Field><Field label={t('Tagline')} className="span-two"><input value={draft.brand.tagline} onChange={(event) => update('brand', 'tagline', event.target.value)} placeholder={t('One line people should remember')} /></Field><Field label={t('Industry')}><input value={draft.brand.industry} onChange={(event) => update('brand', 'industry', event.target.value)} /></Field><Field label={t('Based in')}><input value={draft.brand.location} onChange={(event) => update('brand', 'location', event.target.value)} /></Field><Field label={t('What you do')} className="span-two"><textarea rows="4" value={draft.brand.description} onChange={(event) => update('brand', 'description', event.target.value)} /></Field><Field label={t('Mission')}><textarea rows="4" value={draft.brand.mission} onChange={(event) => update('brand', 'mission', event.target.value)} /></Field><Field label={t('Origin story')}><textarea rows="4" value={draft.brand.story} onChange={(event) => update('brand', 'story', event.target.value)} /></Field></div></>}
         {tab === 'audience' && <><SectionHeading icon="leads" title={t('Audience')} copy={t('Who the work is for, and what they are already frustrated by.')} /><div className="db-form-grid two"><Field label={t('Primary audience')} className="span-two"><textarea rows="3" value={draft.audience.primary} onChange={(event) => update('audience', 'primary', event.target.value)} /></Field><Field label={t('Secondary audience')} className="span-two"><textarea rows="3" value={draft.audience.secondary} onChange={(event) => update('audience', 'secondary', event.target.value)} /></Field><Field label={t('Pains')}><textarea rows="4" value={draft.audience.pains} onChange={(event) => update('audience', 'pains', event.target.value)} /></Field><Field label={t('Markets')}><textarea rows="4" value={draft.audience.markets} onChange={(event) => update('audience', 'markets', event.target.value)} /></Field></div></>}
-        {tab === 'voice' && <><SectionHeading icon="content" title={t('Voice')} copy={t('How the brand should sound when nobody from the team is in the room.')} /><div className="db-form-grid two"><Field label={t('Tone')}><input value={draft.voice.tone} onChange={(event) => update('voice', 'tone', event.target.value)} /></Field><Field label={t('Personality')}><input value={draft.voice.personality} onChange={(event) => update('voice', 'personality', event.target.value)} placeholder={t('Warm, precise, confident')} /></Field><Field label={t('Languages')} className="span-two"><input value={draft.voice.languages} onChange={(event) => update('voice', 'languages', event.target.value)} /></Field><Field label={t('A line that sounds like you')} className="span-two"><textarea rows="4" value={draft.voice.sample} onChange={(event) => update('voice', 'sample', event.target.value)} /></Field></div></>}
+        {tab === 'voice' && <><SectionHeading icon="content" title={t('Voice')} copy={t('How the brand should sound when nobody from the team is in the room.')} /><div className="db-form-grid two"><Field label={t('Tone')}><input value={draft.voice.tone} onChange={(event) => update('voice', 'tone', event.target.value)} /></Field><Field label={t('Personality')}><input value={draft.voice.personality} onChange={(event) => update('voice', 'personality', event.target.value)} placeholder={t('Warm, precise, confident')} /></Field><Field label={t('Languages')} className="span-two"><input value={draft.voice.languages} onChange={(event) => update('voice', 'languages', event.target.value)} /></Field><Field label={t('Form of address')} hint={t('How posts, ads and lead forms address readers.')}><div className="db-view-switch">{Object.entries(ADDRESS_LABEL).map(([id, label]) => <button type="button" className={draft.voice.address === id ? 'active' : ''} onClick={() => update('voice', 'address', id)} key={id}>{t(label)}</button>)}</div></Field><Field label={t('Emojis')} hint={t('How many emojis generated texts may use.')}><div className="db-view-switch">{Object.entries(EMOJI_LABEL).map(([id, label]) => <button type="button" className={draft.voice.emojis === id ? 'active' : ''} onClick={() => update('voice', 'emojis', id)} key={id}>{t(label)}</button>)}</div></Field><Field label={t('A line that sounds like you')} className="span-two"><textarea rows="4" value={draft.voice.sample} onChange={(event) => update('voice', 'sample', event.target.value)} /></Field></div></>}
         {tab === 'offerings' && <><SectionHeading icon="folder" title={t('Offerings')} copy={t('Each product or service the work is allowed to talk about.')} /><div className="db-offering-list">{draft.offerings.map((item) => <article key={item.id}><span><Icon name="spark" size={16} /></span><div><input value={item.name} aria-label={t('Offering name')} onChange={(event) => setDraft((current) => ({ ...current, offerings: current.offerings.map((entry) => entry.id === item.id ? { ...entry, name: event.target.value } : entry) }))} /><input value={item.who || ''} aria-label={t('Who it is for')} placeholder={t('Who it is for')} onChange={(event) => setDraft((current) => ({ ...current, offerings: current.offerings.map((entry) => entry.id === item.id ? { ...entry, who: event.target.value } : entry) }))} /><textarea rows="2" aria-label={t('Offering detail')} value={item.detail} onChange={(event) => setDraft((current) => ({ ...current, offerings: current.offerings.map((entry) => entry.id === item.id ? { ...entry, detail: event.target.value } : entry) }))} /></div><button onClick={() => setDraft((current) => ({ ...current, offerings: current.offerings.filter((entry) => entry.id !== item.id) }))} aria-label={t('Remove {name}', { name: item.name })}><Icon name="trash" size={16} /></button></article>)}</div><div className="db-inline-add"><input value={newOffering} onChange={(event) => setNewOffering(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && addOffering()} placeholder={t('Add another product or service')} /><Button icon="plus" onClick={addOffering}>{t('Add')}</Button></div></>}
         {tab === 'messaging' && <><SectionHeading icon="target" title={t('Messaging')} copy={t('The claims to repeat, the proof behind them, and the lines to leave out.')} /><div className="db-form-grid two"><Field label={t('Messaging pillars')} className="span-two"><textarea rows="3" value={draft.messaging.pillars} onChange={(event) => update('messaging', 'pillars', event.target.value)} /></Field><Field label={t('Proof points')}><textarea rows="4" value={draft.messaging.proof} onChange={(event) => update('messaging', 'proof', event.target.value)} /></Field><Field label={t('Differentiator')}><textarea rows="4" value={draft.messaging.differentiator} onChange={(event) => update('messaging', 'differentiator', event.target.value)} /></Field><Field label={t('Always include')}><textarea rows="3" value={draft.messaging.required} onChange={(event) => update('messaging', 'required', event.target.value)} /></Field><Field label={t('Never say')}><textarea rows="3" value={draft.messaging.restricted} onChange={(event) => update('messaging', 'restricted', event.target.value)} /></Field><Field label={t('Default call to action')} className="span-two"><input value={draft.messaging.cta} onChange={(event) => update('messaging', 'cta', event.target.value)} /></Field></div></>}
         {tab === 'visual' && <><SectionHeading icon="image" title={t('Look')} copy={t('Color, photography, and type so generated visuals stay in the same family.')} /><WorkspaceColor draft={draft} update={update} /><div className="db-kb-colors">{draft.visual.colors.map((color, index) => <label key={`${color}-${index}`}><input type="color" value={color} aria-label={t('Brand color {n}', { n: index + 1 })} onChange={(event) => update('visual', 'colors', draft.visual.colors.map((entry, entryIndex) => entryIndex === index ? event.target.value.toUpperCase() : entry))} /><b>{color}</b>{draft.visual.colors.length > 1 && <button type="button" aria-label={t('Remove color {color}', { color })} onClick={() => update('visual', 'colors', draft.visual.colors.filter((_, entryIndex) => entryIndex !== index))}><Icon name="close" size={12} /></button>}</label>)}{draft.visual.colors.length < 6 && <button type="button" className="db-kb-add-color" onClick={() => update('visual', 'colors', [...draft.visual.colors, '#b9dc20'])}><Icon name="plus" size={14} />{t('Add color')}</button>}</div><LogoSettings draft={draft} update={update} /><div className="db-form-grid two"><Field label={t('Photography')}><textarea rows="3" value={draft.visual.imageStyle} onChange={(event) => update('visual', 'imageStyle', event.target.value)} /></Field><Field label={t('Typography')}><textarea rows="3" value={draft.visual.typeStyle} onChange={(event) => update('visual', 'typeStyle', event.target.value)} /></Field></div></>}
         {tab === 'posting' && <><SectionHeading icon="calendar" title={t('Publishing')} copy={t('Where, how often, and in what rhythm the content should go out.')} /><div className="db-kb-platforms">{['Instagram', 'Facebook'].map((platform) => <button className={draft.posting.platforms.includes(platform) ? 'active' : ''} key={platform} onClick={() => update('posting', 'platforms', draft.posting.platforms.includes(platform) ? draft.posting.platforms.filter((item) => item !== platform) : [...draft.posting.platforms, platform])}><img src={`/social_logos/${platform.toLowerCase()}.png`} alt="" />{platform}<Icon name="check" size={14} /></button>)}</div><div className="db-form-grid two"><Field label={t('Frequency')}><select value={draft.posting.frequency} onChange={(event) => update('posting', 'frequency', event.target.value)}><option value="3 posts per week">{t('3 posts per week')}</option><option value="4 posts per week">{t('4 posts per week')}</option><option value="5 posts per week">{t('5 posts per week')}</option><option value="Daily">{t('Daily')}</option></select></Field><Field label={t('Timezone')}><input value={draft.posting.timezone} onChange={(event) => update('posting', 'timezone', event.target.value)} /></Field><Field label={t('Best window')}><input value={draft.posting.bestTimes} onChange={(event) => update('posting', 'bestTimes', event.target.value)} placeholder={t('Tuesday to Thursday, 5–7 PM')} /></Field><Field label={t('Hashtags')}><input value={draft.posting.hashtags} onChange={(event) => update('posting', 'hashtags', event.target.value)} /></Field><Field label={t('Content mix')} className="span-two"><textarea rows="3" value={draft.posting.mix} onChange={(event) => update('posting', 'mix', event.target.value)} /></Field></div><Toggle checked={draft.posting.autoPublish} onChange={(value) => update('posting', 'autoPublish', value)} label={t('Automatic publishing')} hint={t('Publish approved calendar items at the scheduled time.')} /></>}
-        {tab === 'metaRules' && <><SectionHeading icon="ads" title={t('Ads')} copy={t('Defaults applied whenever a vacancy becomes a Meta campaign.')} /><div className="db-form-grid two"><Field label={t('Daily budget')}><span className="db-input-prefix"><b>{currencySymbol()}</b><input type="number" min="5" value={draft.metaRules.dailyBudget} onChange={(event) => update('metaRules', 'dailyBudget', Number(event.target.value))} /></span></Field><Field label={t('Default duration')}><select value={draft.metaRules.duration} onChange={(event) => update('metaRules', 'duration', Number(event.target.value))}><option value="14">{t('14 days')}</option><option value="21">{t('21 days')}</option><option value="30">{t('30 days')}</option></select></Field><Field label={t('Objective')}><select value={draft.metaRules.objective} onChange={(event) => update('metaRules', 'objective', event.target.value)}><option value="Lead generation">{t('Lead generation')}</option><option value="Traffic">{t('Traffic')}</option><option value="Awareness">{t('Awareness')}</option></select></Field><Field label={t('Lead form')}><select value={draft.metaRules.leadForm} onChange={(event) => update('metaRules', 'leadForm', event.target.value)}><option value="Higher intent">{t('Higher intent')}</option><option value="More volume">{t('More volume')}</option></select></Field><Field label={t('Countries')} className="span-two" hint={t('Where you hire. Vacancies that name their own country override this.')}><input value={draft.metaRules.countries} onChange={(event) => update('metaRules', 'countries', event.target.value)} placeholder={t('Switzerland, Germany')} /></Field><Field label={t('City')} hint={t('Optional — leave empty to target the whole country.')}><input value={draft.metaRules.city} onChange={(event) => update('metaRules', 'city', event.target.value)} placeholder={t('e.g. Schwyz')} /></Field><Field label={t('Radius around the city')}><select value={draft.metaRules.radius} disabled={!draft.metaRules.city.trim()} onChange={(event) => update('metaRules', 'radius', Number(event.target.value))}>{RADII.map((km) => <option value={km} key={km}>{km} km</option>)}</select></Field><Field label={t('Special ad category')}><input value={t(draft.metaRules.category)} readOnly /></Field></div><div className="db-settings-toggles"><Toggle checked={draft.metaRules.optimize} onChange={(value) => update('metaRules', 'optimize', value)} label={t('Automatic budget pacing')} hint={t('Use the saved daily budget and delivery window automatically.')} /></div><div className="db-employment-note"><Icon name="info" size={18} /><p><b>{t('Employment category is locked on.')}</b> {t('Recruitment campaigns use Meta’s Employment special ad category and its required targeting limitations.')}</p></div></>}
+        {tab === 'metaRules' && <><SectionHeading icon="ads" title={t('Ads')} copy={t('Defaults applied whenever a vacancy becomes a Meta campaign.')} /><div className="db-form-grid two"><Field label={t('Budget type')} hint={t('Daily: the amount is spent per day. Total: the amount is spread over the whole run.')}><div className="db-view-switch">{[['daily', 'Daily budget'], ['lifetime', 'Total budget']].map(([id, label]) => <button type="button" className={draft.metaRules.budgetType === id ? 'active' : ''} onClick={() => update('metaRules', 'budgetType', id)} key={id}>{t(label)}</button>)}</div></Field><Field label={t(draft.metaRules.budgetType === 'lifetime' ? 'Total budget ({currency})' : 'Daily budget ({currency})', { currency: currencySymbol() })}><span className="db-input-prefix"><b>{currencySymbol()}</b><input type="number" min="5" value={draft.metaRules.dailyBudget} onChange={(event) => update('metaRules', 'dailyBudget', Number(event.target.value))} /></span></Field><Field label={t('Default duration')}><select value={draft.metaRules.duration} onChange={(event) => update('metaRules', 'duration', Number(event.target.value))}><option value="14">{t('14 days')}</option><option value="21">{t('21 days')}</option><option value="30">{t('30 days')}</option></select></Field><Field label={t('Objective')}><select value={draft.metaRules.objective} onChange={(event) => update('metaRules', 'objective', event.target.value)}><option value="Lead generation">{t('Lead generation')}</option><option value="Traffic">{t('Traffic')}</option><option value="Awareness">{t('Awareness')}</option></select></Field><Field label={t('Lead form')}><select value={draft.metaRules.leadForm} onChange={(event) => update('metaRules', 'leadForm', event.target.value)}><option value="Higher intent">{t('Higher intent')}</option><option value="More volume">{t('More volume')}</option></select></Field><Field label={t('Countries')} className="span-two" hint={t('Where you hire. Vacancies that name their own country override this.')}><input value={draft.metaRules.countries} onChange={(event) => update('metaRules', 'countries', event.target.value)} placeholder={t('Switzerland, Germany')} /></Field><Field label={t('City')} hint={t('Optional — leave empty to target the whole country.')}><input value={draft.metaRules.city} onChange={(event) => update('metaRules', 'city', event.target.value)} placeholder={t('e.g. Schwyz')} /></Field><Field label={t('Radius around the city')}><select value={draft.metaRules.radius} disabled={!draft.metaRules.city.trim()} onChange={(event) => update('metaRules', 'radius', Number(event.target.value))}>{RADII.map((km) => <option value={km} key={km}>{km} km</option>)}</select></Field><Field label={t('Special ad category')}><input value={t(draft.metaRules.category)} readOnly /></Field></div><DefaultQuestionsEditor questions={draft.metaRules.defaultQuestions || []} onChange={(list) => update('metaRules', 'defaultQuestions', list)} /><div className="db-settings-toggles"><Toggle checked={draft.metaRules.optimize} onChange={(value) => update('metaRules', 'optimize', value)} label={t('Automatic budget pacing')} hint={t('Use the saved budget and delivery window automatically.')} /></div><div className="db-employment-note"><Icon name="info" size={18} /><p><b>{t('Employment category is locked on.')}</b> {t('Recruitment campaigns use Meta’s Employment special ad category and its required targeting limitations.')}</p></div></>}
         {tab === 'templates' && <><SectionHeading icon="file" title={t('Campaign templates')} copy={t('Your own rules for recruitment campaigns. One is chosen on every vacancy import; on tone, structure, anonymisation, wording and market style it wins over the profile.')} /><CampaignTemplatesEditor templates={draft.campaignTemplates || []} onChange={(list) => setDraft((current) => ({ ...current, campaignTemplates: list }))} /></>}
       </section>
     </div>}
@@ -371,25 +445,49 @@ function TemplateChoice({ templates, value, onChange, disabled, highlight, onGo 
 const LIVE = ['campaign live', 'paused', 'completed']
 
 function SourceBadge({ vacancy }) {
-  if (vacancy.source === 'client') return <span className="db-source-tag client" title={vacancy.client_name ? t('Original employer: {name}', { name: vacancy.client_name }) : undefined}><Icon name="eye" size={12} /> {t('Client · anonymised')}</span>
+  // The employer of an anonymised client vacancy is shown only in the labelled internal field of the detail view.
+  if (vacancy.source === 'client') return <span className="db-source-tag client"><Icon name="eye" size={12} /> {t('Client · anonymised')}</span>
   if (vacancy.source === 'own') return <span className="db-source-tag"><Icon name="link" size={12} /> {t('Own vacancy')}</span>
   return null
 }
 
 function VacancyDetail({ vacancy, onClose }) {
   const sections = [['Introduction and tasks', vacancy.description], ['Profile', vacancy.requirements], ['Benefits', vacancy.benefits]].filter(([, text]) => text)
+  const client = vacancy.source === 'client'
+  const department = vacancy.department && vacancy.department !== 'General' ? vacancy.department : ''
   return <Modal title={vacancy.title} onClose={onClose} wide footer={<Button variant="ghost" onClick={onClose}>{t('Close')}</Button>}>
     <div className="db-vacancy-detail">
-      <p className="db-vacancy-facts"><SourceBadge vacancy={vacancy} /><span>{vacancy.location}</span><span>{t(vacancy.type)}{vacancy.workload ? ` · ${vacancy.workload}` : ''}</span>{vacancy.department && <span>{vacancy.department}</span>}</p>
-      {vacancy.source === 'client' && <div className="db-employment-note"><Icon name="info" size={18} /><p><b>{t('Anonymised for advertising.')}</b> {t('The employer’s name and identifying details were removed and the text rewritten in your style.')}{vacancy.client_name ? ` ${t('Original employer (internal only): {name}', { name: vacancy.client_name })}` : ''}</p></div>}
+      <p className="db-vacancy-facts"><SourceBadge vacancy={vacancy} />{vacancy.archived && <span className="db-source-tag"><Icon name="folder" size={12} /> {t('Archived')}</span>}<span>{vacancy.location}</span><span>{t(vacancy.type)}{vacancy.workload ? ` · ${vacancy.workload}` : ''}</span>{department && <span>{department}</span>}</p>
+      {client && <div className="db-employment-note"><Icon name="info" size={18} /><p><b>{t('Anonymised for advertising.')}</b> {t('The employer’s name and identifying details were removed and the text rewritten in your style.')}</p></div>}
+      {/* The only place the real employer of a client vacancy appears: labelled, for the team only. */}
+      {client && (vacancy.client_name || vacancy.source_url) && <dl className="db-vacancy-internal">
+        <div><dt>{t('Client (internal)')}</dt><dd>{vacancy.client_name || '—'}</dd></div>
+        {vacancy.source_url && <div><dt>{t('Original posting (internal)')}</dt><dd><a className="db-text-link" href={vacancy.source_url} target="_blank" rel="noreferrer"><Icon name="link" size={14} /> {t('Open the original posting')}</a></dd></div>}
+        <small>{t('Only visible to your team here. It never appears in ads, posts or lead forms.')}</small>
+      </dl>}
       {sections.map(([label, text]) => <section key={label}><h3>{t(label)}</h3><p>{text}</p></section>)}
-      {vacancy.source_url && <a className="db-text-link" href={vacancy.source_url} target="_blank" rel="noreferrer"><Icon name="link" size={14} /> {t('Open the original posting')}</a>}
+      {!client && vacancy.source_url && <a className="db-text-link" href={vacancy.source_url} target="_blank" rel="noreferrer"><Icon name="link" size={14} /> {t('Open the original posting')}</a>}
+      <p className="db-helper">{t('Imported {date}', { date: swissDateTime(vacancy.created_at) })} · {t('Last change {date}', { date: swissDateTime(vacancy.updated_at) })}{vacancy.archived_at ? ` · ${t('Archived {date}', { date: swissDateTime(vacancy.archived_at) })}` : ''}</p>
+    </div>
+  </Modal>
+}
+
+// Archive or delete, always confirmed. Delete only exists for vacancies that never reached Meta.
+const launchedVacancy = (vacancy) => LIVE.includes(vacancy.status) || Boolean(vacancy.campaign_id)
+function VacancyRemoval({ vacancy, kind, busy, onCancel, onConfirm }) {
+  const archive = kind === 'archive'
+  return <Modal title={archive ? t('Archive “{title}”?', { title: vacancy.title }) : t('Delete “{title}”?', { title: vacancy.title })} onClose={onCancel} footer={<><Button variant="ghost" disabled={busy} onClick={onCancel}>{t('Cancel')}</Button><Button variant={archive ? undefined : 'danger'} icon={archive ? 'folder' : 'trash'} disabled={busy} onClick={onConfirm}>{busy ? t('Working…') : archive ? t('Archive') : t('Delete permanently')}</Button></>}>
+    <div className="db-vacancy-removal">
+      {archive
+        ? <><p>{t('The vacancy leaves the pipeline. Its campaign, leads and report history stay exactly as they are.')}</p><p>{t('You find it again under “Archived” and can restore it at any time.')}</p></>
+        : <><p>{t('The vacancy and its unlaunched campaign draft are deleted for good. This cannot be undone.')}</p><p>{t('No campaign was launched for it, so no leads or reports are affected.')}</p></>}
     </div>
   </Modal>
 }
 
 export function VacanciesView({ notify, onGo }) {
-  const vacancies = useResource(listVacancies)
+  const [view, setView] = useState('active')
+  const vacancies = useResource(() => listVacanciesIn(view), [view])
   const ads = useResource(() => getAdsStatus().catch(() => null))
   const knowledge = useResource(getKnowledge)
   const templates = knowledge.data?.data?.campaignTemplates || []
@@ -405,6 +503,7 @@ export function VacanciesView({ notify, onGo }) {
   const [importStep, setImportStep] = useState(0)
   const [busy, setBusy] = useState('')
   const [open, setOpen] = useState(null)
+  const [removal, setRemoval] = useState(null)
   const list = vacancies.data || []
   const working = list.some((vacancy) => vacancy.status === 'drafting')
   const { reload } = vacancies
@@ -446,7 +545,8 @@ export function VacanciesView({ notify, onGo }) {
     setImporting(true)
     try {
       const created = await importVacancy({ url: url.trim(), source, template_id: chosenTemplate, ...(pasting ? { text } : {}) })
-      vacancies.setData((current) => [created, ...(current || [])])
+      if (view === 'active') vacancies.setData((current) => [created, ...(current || [])])
+      else setView('active')
       setUrl(''); setText(''); setPasting(false); setAskTemplate(false)
       notify(created.anonymised
         ? t('Imported “{title}” — the employer was anonymised. {next}', { title: created.title, next: automationMessage(created.automation) })
@@ -474,7 +574,45 @@ export function VacanciesView({ notify, onGo }) {
     }
     onGo('adstudio', { jobId, vacancyId: vacancy.id })
   }
+  const confirmRemoval = async () => {
+    const { vacancy, kind } = removal
+    setBusy(vacancy.id)
+    try {
+      if (kind === 'delete') {
+        await deleteVacancy(vacancy.id)
+        notify(t('“{title}” was deleted.', { title: vacancy.title }))
+      } else {
+        await archiveVacancy(vacancy.id)
+        notify(t('“{title}” was archived. Its campaign, leads and reports are kept.', { title: vacancy.title }))
+      }
+      vacancies.setData((current) => (current || []).filter((item) => item.id !== vacancy.id))
+      setRemoval(null)
+    } catch (failure) {
+      notify(failure.message, 'error')
+    } finally {
+      setBusy('')
+    }
+  }
+  const restore = async (vacancy) => {
+    setBusy(vacancy.id)
+    try {
+      await restoreVacancy(vacancy.id)
+      vacancies.setData((current) => (current || []).filter((item) => item.id !== vacancy.id))
+      notify(t('“{title}” is back in the pipeline.', { title: vacancy.title }))
+    } catch (failure) { notify(failure.message, 'error') } finally { setBusy('') }
+  }
+  const manage = (vacancy) => {
+    if (vacancy.archived) return <Button variant="soft" icon="refresh" disabled={busy === vacancy.id} onClick={() => restore(vacancy)}>{t('Restore')}</Button>
+    if (vacancy.status === 'drafting') return null
+    return <span className="db-vacancy-manage">
+      {vacancy.status !== 'campaign live' && <button type="button" className="db-icon-button" disabled={busy === vacancy.id} onClick={() => setRemoval({ vacancy, kind: 'archive' })} aria-label={t('Archive {title}', { title: vacancy.title })} title={t('Archive')}><Icon name="folder" size={15} /></button>}
+      {launchedVacancy(vacancy)
+        ? <button type="button" className="db-icon-button" disabled aria-label={t('Delete {title}', { title: vacancy.title })} title={t('This vacancy had a campaign in Meta: its leads and reports refer to it, so it can only be archived.')}><Icon name="trash" size={15} /></button>
+        : <button type="button" className="db-icon-button" disabled={busy === vacancy.id} onClick={() => setRemoval({ vacancy, kind: 'delete' })} aria-label={t('Delete {title}', { title: vacancy.title })} title={t('Delete')}><Icon name="trash" size={15} /></button>}
+    </span>
+  }
   const action = (vacancy) => {
+    if (vacancy.archived) return null
     if (vacancy.status === 'drafting') return <span className="db-ai-working small"><i /> {t('AI working')}</span>
     if (LIVE.includes(vacancy.status)) return <Button variant="secondary" icon="edit" onClick={() => onGo('campaigns', { campaignId: vacancy.campaign_id, name: vacancy.campaign })}>{t('Edit campaign')}</Button>
     if (vacancy.draft?.waiting_for_meta) return <Button variant="soft" icon="link" onClick={() => onGo('connections')}>{t('Connect Meta')}</Button>
@@ -500,15 +638,16 @@ export function VacanciesView({ notify, onGo }) {
       {importing && <p className="db-ai-working"><i /> {t(IMPORT_STEPS[importStep])}</p>}
       <footer><Icon name="spark" size={14} /> {t('From the link: vacancy text, ad copy written to your template, images with your logo, Employment audience, a lead form with screening questions, budget — prepared for your review. You edit and launch it.')}</footer>
     </form>
-    <section className="db-card db-vacancy-table"><header><div><h2>{t('Vacancy pipeline')}</h2><p>{t('Each vacancy stays linked to its generated campaign and results.')}</p></div><Badge tone="blue">{list.length === 1 ? t('1 role') : t('{n} roles', { n: list.length })}</Badge></header>
+    <section className="db-card db-vacancy-table"><header><div><h2>{view === 'archived' ? t('Archived vacancies') : t('Vacancy pipeline')}</h2><p>{view === 'archived' ? t('Hidden from the pipeline. Campaigns, leads and reports are kept; restore a vacancy to work on it again.') : t('Each vacancy stays linked to its generated campaign and results.')}</p></div><div className="db-view-switch" role="radiogroup" aria-label={t('Show vacancies')}>{[['active', 'Pipeline'], ['archived', 'Archived']].map(([id, label]) => <button type="button" role="radio" aria-checked={view === id} className={view === id ? 'active' : ''} onClick={() => setView(id)} key={id}>{t(label)}</button>)}</div><Badge tone="blue">{list.length === 1 ? t('1 role') : t('{n} roles', { n: list.length })}</Badge></header>
       {vacancies.loading && !vacancies.data ? <LoadingState label={t('Loading vacancies…')} /> : vacancies.error && !vacancies.data ? <ErrorState error={vacancies.error} onRetry={vacancies.reload} /> : list.length ? <div className="db-table-wrap"><table className="db-table"><thead><tr><th>{t('Vacancy')}</th><th>{t('Status')}</th><th>{t('Campaign')}</th><th>{t('Applicants')}</th><th>{t('CPL')}</th><th>{t('Updated')}</th><th aria-label={t('Actions')} /></tr></thead><tbody>{list.map((vacancy) => <tr key={vacancy.id}>
         <td><button className="db-vacancy-title" onClick={() => setOpen(vacancy)}><span>{vacancy.title.split(/[\s/]+/).filter((word) => /^\p{L}/u.test(word)).slice(0, 2).map((word) => word[0].toUpperCase()).join('')}</span><p><b>{vacancy.title}</b><small>{vacancy.location} · {t(vacancy.type)}</small><SourceBadge vacancy={vacancy} />{vacancy.template_name && <span className="db-source-tag" title={t('Campaign template')}><Icon name="file" size={12} /> {vacancy.template_name}</span>}</p></button></td>
         <td><Badge tone={vacancy.launch_failed && !vacancy.launch_needs_person ? 'blue' : vacancyTone(vacancy.status)}>{t(vacancy.launch_failed ? (vacancy.launch_needs_person ? 'needs you' : 'AI working') : vacancy.status)}</Badge></td>
-        <td><b>{t(vacancy.campaign)}</b>{vacancy.status === 'drafting' && <small>{vacancy.draft?.step_label ? stepLabel(vacancy.draft.step_label) : t('Starting')}{vacancy.draft?.percent ? ` · ${vacancy.draft.percent}%` : ''}</small>}{vacancy.status === 'ready' && vacancy.draft?.error && <small className="db-warning">{vacancy.draft.error}</small>}{vacancy.launch_failed && vacancy.launch_retry_at && <small className="db-ai-fixed"><Icon name="refresh" size={12} /> {t(vacancy.launch_needs_person ? 'Only this step needs you; the AI launches by itself once it is done (next check {when}).' : 'The AI is still fixing what Meta refused — next try {when}.', { when: formatDateTime(vacancy.launch_retry_at) })}</small>}{vacancy.launch_repairs?.length > 0 && !vacancy.launch_failed && <small className="db-ai-fixed" title={vacancy.launch_repairs.join('\n')}><Icon name="spark" size={12} /> {t('The AI fixed what Meta refused: {list}', { list: vacancy.launch_repairs.join('; ') })}</small>}</td>
-        <td>{vacancy.applicants || '—'}</td><td>{vacancy.cpl ? money(vacancy.cpl, currency) : '—'}</td><td>{relativeTime(vacancy.updated_at)}</td>
-        <td>{action(vacancy)}</td></tr>)}</tbody></table></div> : <EmptyState icon="file" title={t('No vacancies yet')} body={t('Paste a vacancy link above — the campaign is prepared from it for your review.')} />}
+        <td><b>{t(vacancy.campaign)}</b>{vacancy.status === 'drafting' && <small>{vacancy.draft?.step_label ? stepLabel(vacancy.draft.step_label) : t('Starting')}{vacancy.draft?.percent ? ` · ${vacancy.draft.percent}%` : ''}</small>}{vacancy.status === 'ready' && vacancy.draft?.error && <small className="db-warning">{vacancy.draft.error}</small>}{vacancy.launch_failed && vacancy.launch_retry_at && <small className="db-ai-fixed"><Icon name="refresh" size={12} /> {t(vacancy.launch_needs_person ? 'Only this step needs you; the AI launches by itself once it is done (next check {when}).' : 'The AI is still fixing what Meta refused — next try {when}.', { when: swissDateTime(vacancy.launch_retry_at) })}</small>}{vacancy.launch_repairs?.length > 0 && !vacancy.launch_failed && <small className="db-ai-fixed" title={vacancy.launch_repairs.join('\n')}><Icon name="spark" size={12} /> {t('The AI fixed what Meta refused: {list}', { list: vacancy.launch_repairs.join('; ') })}</small>}</td>
+        <td>{vacancy.applicants || '—'}</td><td>{vacancy.cpl ? money(vacancy.cpl, currency) : '—'}</td><td title={swissDateTime(vacancy.updated_at)}>{swissRelative(vacancy.updated_at)}</td>
+        <td><span className="db-vacancy-actions">{action(vacancy)}{manage(vacancy)}</span></td></tr>)}</tbody></table></div> : view === 'archived' ? <EmptyState icon="folder" title={t('No archived vacancies')} body={t('Archived vacancies appear here. Their campaigns, leads and reports are kept.')} /> : <EmptyState icon="file" title={t('No vacancies yet')} body={t('Paste a vacancy link above — the campaign is prepared from it for your review.')} />}
     </section>
     {open && <VacancyDetail vacancy={open} onClose={() => setOpen(null)} />}
+    {removal && <VacancyRemoval vacancy={removal.vacancy} kind={removal.kind} busy={busy === removal.vacancy.id} onCancel={() => setRemoval(null)} onConfirm={confirmRemoval} />}
   </div>
 }
 
@@ -526,7 +665,7 @@ function bucketSeries(series, buckets = 12) {
   const maxLeads = Math.max(...groups.map((group) => group.leads), 1)
   const maxSpend = Math.max(...groups.map((group) => group.spend), 1)
   const bars = groups.map((group) => ({ ...group, bar: Math.max(4, Math.round((group.leads / maxLeads) * 100)), line: Math.max(4, Math.round((group.spend / maxSpend) * 100)) }))
-  const label = (iso) => formatDate(new Date(`${iso}T12:00:00`), { day: '2-digit', month: 'short', timeZone: undefined })
+  const label = (iso) => swissFormat(new Date(`${iso}T12:00:00`), { day: '2-digit', month: '2-digit', timeZone: undefined })
   const picks = [0, Math.floor((groups.length - 1) / 3), Math.floor(((groups.length - 1) * 2) / 3), groups.length - 1]
   return { bars, axis: [...new Set(picks)].map((index) => label(groups[index].date)) }
 }
@@ -558,7 +697,7 @@ export function ReportingView({ notify, connected, loadingStatus, onManage }) {
   return <div className="db-page db-srs-page">
     <PageIntro eyebrow={t('Meta performance')} icon="campaigns" title={t('Every result, traced back to the vacancy.')} description={t('Automatically refreshed Meta Insights across vacancy, campaign, and ad levels.')} actions={<><PeriodPicker label={t('Reporting window')} value={period} onChange={setPeriod} presets={REPORT_PERIODS} /><Button className="db-refresh-button" variant="secondary" icon="refresh" disabled={!connected || report.loading} onClick={refresh}>{report.loading && data ? t('Refreshing…') : t('Refresh')}</Button></>} />
     {!connected ? (loadingStatus ? <LoadingState label={t('Checking your Meta connection…')} /> : <EmptyState icon="campaigns" title={t('Connect Meta Ads to see reporting')} body={t('Campaign results appear here, traced back to the vacancy that created them.')} action={<Button icon="link" onClick={onManage}>{t('Connect Meta Ads')}</Button>} />) : !data ? (report.error ? <ErrorState error={report.error} onRetry={report.reload} /> : <LoadingState label={t('Loading Meta Insights…')} />) : <>
-      <div className="db-report-status"><span><i /> {t('Meta data synced')}</span><small>{t('Automatic refresh every 30 minutes · Updated')} {relativeTime(data.fetched_at).toLowerCase()}</small></div>
+      <div className="db-report-status"><span><i /> {t('Meta data synced')}</span><small>{t('Automatic refresh every 30 minutes · Updated')} {swissRelative(data.fetched_at)} ({swissDateTime(data.fetched_at)})</small></div>
       <section className="db-report-metrics">{[
         ['Spend', money(totals.spend, currency, 0), 'wallet', trend(data.deltas.spend)],
         ['Impressions', compact(totals.impressions), 'eye', trend(data.deltas.impressions)],
@@ -568,8 +707,8 @@ export function ReportingView({ notify, connected, loadingStatus, onManage }) {
         ['Leads', totals.leads, 'leads', trend(data.deltas.leads)],
         ['Cost per lead', totals.leads ? money(totals.cpl, currency) : '—', 'optimize', trend(data.deltas.cpl, { lowerIsBetter: true })],
       ].map(([label, value, icon, note]) => <article className="db-card" key={label}><span><Icon name={icon} size={17} /></span><small>{t(label)}</small><strong>{value}</strong><em>{note}</em></article>)}</section>
-      <section className="db-card db-report-chart"><header><div><h2>{t('Lead efficiency')}</h2><p>{t('Spend and lead volume across the selected period.')}</p></div><div className="db-chart-legend"><span><i /> {t('Leads')}</span><span><i /> {t('Spend')}</span></div></header>{chart.bars.length ? <><div className="db-chart-bars">{chart.bars.map((bar, index) => <i style={{ '--bar': `${bar.bar}%`, '--line': `${bar.line}%` }} key={index} title={`${bar.date}: ${bar.leads} ${t('leads')} · ${money(bar.spend, currency)}`}><b /><span /></i>)}</div><div className="db-chart-axis">{chart.axis.map((label) => <span key={label}>{label}</span>)}</div></> : <p className="db-helper">{t('No delivery in this window yet.')}</p>}</section>
-      <section className="db-card db-data-section db-report-table"><header><div><h2>{t('Performance by vacancy')}</h2><p>{t('Campaign results remain attached to the role that created them.')}</p></div><div className="db-view-switch">{['Campaigns', 'Ad sets', 'Ads'].map((item) => <button className={level === item ? 'active' : ''} onClick={() => setLevel(item)} key={item}>{t(item)}</button>)}</div></header>{rows.length ? <div className="db-table-wrap"><table className="db-table"><thead><tr><th>{t('Vacancy /')} {t(level.slice(0, -1))}</th><th>{t('Status')}</th><th>{t('Spend')}</th><th>{t('Impressions')}</th><th>{t('Clicks')}</th><th>{t('CTR')}</th><th>{t('CPC')}</th><th>{t('Leads')}</th><th>{t('CPL')}</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><b>{row.vacancy === 'Not linked to a vacancy' ? t('Not linked to a vacancy') : row.vacancy}</b><small>{level === 'Campaigns' ? row.name : `${row.campaign} · ${row.name}`}</small></td><td><Badge tone={row.state === 'active' ? 'lime' : row.state === 'paused' ? 'orange' : row.state === 'learning' ? 'blue' : 'gray'}>{t(row.status)}</Badge></td><td>{money(row.spend, currency)}</td><td>{formatNumber(row.impressions)}</td><td>{formatNumber(row.clicks)}</td><td>{Number(row.ctr).toFixed(2)}%</td><td>{money(row.cpc, currency)}</td><td><b>{row.leads}</b></td><td><b>{row.leads ? money(row.cpl, currency) : '—'}</b></td></tr>)}</tbody></table></div> : <EmptyState icon="campaigns" title={t('No campaign results yet')} body={t('Launch a campaign from a vacancy and its results will appear here.')} />}</section>
+      <section className="db-card db-report-chart"><header><div><h2>{t('Lead efficiency')}</h2><p>{t('Spend and lead volume across the selected period.')}</p></div><div className="db-chart-legend"><span><i /> {t('Leads')}</span><span><i /> {t('Spend')}</span></div></header>{chart.bars.length ? <><div className="db-chart-bars">{chart.bars.map((bar, index) => <i style={{ '--bar': `${bar.bar}%`, '--line': `${bar.line}%` }} key={index} title={`${swissDate(`${bar.date}T12:00:00`)}: ${bar.leads} ${t('leads')} · ${money(bar.spend, currency)}`}><b /><span /></i>)}</div><div className="db-chart-axis">{chart.axis.map((label) => <span key={label}>{label}</span>)}</div></> : <p className="db-helper">{t('No delivery in this window yet.')}</p>}</section>
+      <section className="db-card db-data-section db-report-table"><header><div><h2>{t('Performance by vacancy')}</h2><p>{t('Campaign results remain attached to the role that created them.')}</p></div><div className="db-view-switch">{['Campaigns', 'Ad sets', 'Ads'].map((item) => <button className={level === item ? 'active' : ''} onClick={() => setLevel(item)} key={item}>{t(item)}</button>)}</div></header>{rows.length ? <div className="db-table-wrap"><table className="db-table"><thead><tr><th>{t({ Campaigns: 'Vacancy / campaign', 'Ad sets': 'Vacancy / ad set', Ads: 'Vacancy / ad' }[level])}</th><th>{t('Status')}</th><th>{t('Spend')}</th><th>{t('Impressions')}</th><th>{t('Clicks')}</th><th>{t('CTR')}</th><th>{t('CPC')}</th><th>{t('Leads')}</th><th>{t('CPL')}</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><b>{['Not linked to a vacancy', 'Vacancy'].includes(row.vacancy) ? t(row.vacancy) : row.vacancy}</b><small>{level === 'Campaigns' ? row.name : `${row.campaign} · ${row.name}`}</small></td><td><Badge tone={row.state === 'active' ? 'lime' : row.state === 'paused' ? 'orange' : row.state === 'learning' ? 'blue' : 'gray'}>{t(row.status)}</Badge></td><td>{money(row.spend, currency)}</td><td>{formatNumber(row.impressions)}</td><td>{formatNumber(row.clicks)}</td><td>{Number(row.ctr).toFixed(2)}%</td><td>{money(row.cpc, currency)}</td><td><b>{row.leads}</b></td><td><b>{row.leads ? money(row.cpl, currency) : '—'}</b></td></tr>)}</tbody></table></div> : <EmptyState icon="campaigns" title={t('No campaign results yet')} body={t('Launch a campaign from a vacancy and its results will appear here.')} />}</section>
     </>}
   </div>
 }

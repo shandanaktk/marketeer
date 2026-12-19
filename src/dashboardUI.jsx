@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { t } from './i18n.js'
+import { formatDateTime, getLanguage, t } from './i18n.js'
 import { isCustomPeriod, isoDate, periodLabel } from './period.js'
 import { useBrand } from './brandContext.js'
 import { MacherLoader } from './MacherBrand.jsx'
@@ -94,14 +94,14 @@ export function Toggle({ checked, onChange, label, hint }) {
 
 // A generated photo is a real image layer under a light scrim (`has-image` removes the colour plate in every
 // stylesheet); a CSS background here was painted under the plate and stayed invisible.
-export function CreativeArt({ palette = 'lime', theme, compact = false, imageUrl, loadingLabel }) {
+export function CreativeArt({ palette = 'lime', theme, compact = false, imageUrl, loadingLabel, background }) {
   const brand = useBrand()
   const [first, ...rest] = (theme || t('YOUR / MESSAGE')).split(' / ')
   return (
-    <div className={`db-creative-art ${palette} ${compact ? 'compact' : ''} ${imageUrl ? 'has-image' : ''} ${loadingLabel ? 'is-loading' : ''}`}>
+    <div className={`db-creative-art ${palette} ${compact ? 'compact' : ''} ${imageUrl ? 'has-image' : ''} ${loadingLabel ? 'is-loading' : ''}`} style={!imageUrl && background ? { background } : undefined}>
       {imageUrl && <img className="db-creative-photo" src={imageUrl} alt="" />}
       {imageUrl && <i className="db-creative-scrim" aria-hidden="true" />}
-      <span>{brand.name.toUpperCase()} / {new Date().getFullYear()}</span>{!imageUrl && <><i className="orbit one" /><i className="orbit two" /></>}<b>{first}<em>{rest.join(' ') || t('CREATE')}</em></b><small>{t('MADE TO MOVE')}</small>
+      <span>{brand.name.toUpperCase()} / {new Date().getFullYear()}</span>{!imageUrl && <><i className="orbit one" /><i className="orbit two" /></>}<b>{first}<em>{rest.join(' ')}</em></b>
       {loadingLabel && <p className="db-creative-loading" role="status"><i />{loadingLabel}</p>}
     </div>
   )
@@ -145,7 +145,7 @@ export function SocialPreview({ caption, hashtags = [], platforms = ['Instagram'
         <svg viewBox="0 0 24 24"><path d="M6 17.5 4.5 20.5 7 19.2A8.5 8.5 0 1 0 6 17.5Z" /></svg>
         <svg viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M10 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" /></svg>
       </div>
-      <p><b>{brand.handle}</b> {caption || t('Your caption will appear here.')}</p>
+      <p className="db-caption-text"><b>{brand.handle}</b> {caption || t('Your caption will appear here.')}</p>
       {!!hashtags.length && <p className="tags">{hashtags.map((tag) => `#${tag}`).join(' ')}</p>}
     </article>
   )
@@ -156,7 +156,7 @@ export function AdPreview({ headline, primary, cta = 'SIGN_UP', palette = 'lime'
   return (
     <article className="db-ad-preview-card">
       <header><BrandAvatar brand={brand} /><div><b>{brand.name}</b><small>{t('Sponsored')}</small></div><ChannelLogo platform="Facebook" /></header>
-      <p>{primary}</p>
+      <p className="db-caption-text">{primary}</p>
       {imageUrl ? <img className="db-ad-shot" src={imageUrl} alt="" /> : <CreativeArt palette={palette} theme={theme} />}
       <footer><div><small>{(brand.domain || brand.name).toUpperCase()}</small><b>{headline}</b></div><button type="button">{t(String(cta).replaceAll('_', ' '))}</button></footer>
     </article>
@@ -216,4 +216,65 @@ export function PeriodPicker({ value, onChange, presets, label }) {
       <Button variant="secondary" icon="check" disabled={!valid} onClick={() => onChange(`range:${from}:${to}`)}>{t('Apply')}</Button>
     </div>}
   </div>
+}
+
+// ── Quality gate ─────────────────────────────────────────────────────────────
+// What the automatic check found before publishing: errors block, tips don't.
+const QUALITY_FIELDS = { caption: 'Caption', theme: 'Image headline', headline: 'Headline', primary_text: 'Primary text', description: 'Description', title: 'Title', image_text: 'Text on the image' }
+function qualityFieldLabel(field) {
+  if (!field) return t('Check')
+  const slide = /^slide_(\d+)$/.exec(field)
+  if (slide) return t('Slide {n}', { n: slide[1] })
+  const image = /^image_(\d+)$/.exec(field)
+  if (image) return t('Image {n}', { n: image[1] })
+  return t(QUALITY_FIELDS[field] || field)
+}
+const qualityMessage = (issue) => (getLanguage() === 'de' && issue.message_de ? issue.message_de : issue.message)
+
+
+export function QualityBadge({ quality, current = true }) {
+  if (!quality) return <span className="db-quality-badge none">{t('Not checked yet')}</span>
+  if (!quality.ok) return <span className="db-quality-badge blocked"><Icon name="info" size={12} /> {t('Blocked by quality check')}</span>
+  return <span className={`db-quality-badge ok ${current ? '' : 'stale'}`}><Icon name="check" size={12} /> {current ? t('Quality checked · {score}/100', { score: quality.score ?? '—' }) : t('Changed since the check')}</span>
+}
+
+export function QualityPanel({ quality, current = true, busy = '', onCheck, onApplyFixes, title }) {
+  if (!quality) {
+    return <section className="db-quality none">
+      <header><Icon name="info" size={16} /><b>{title || t('Quality check')}</b></header>
+      <p className="db-helper">{t('Every post is checked automatically before it is published: spelling, grammar, Swiss Standard German, Sie/Du, dates, brand rules and the text on the images.')}</p>
+      {onCheck && <footer><Button variant="secondary" icon="spark" disabled={Boolean(busy)} onClick={onCheck}>{busy === 'check' ? t('Checking…') : t('Check quality now')}</Button></footer>}
+    </section>
+  }
+  const issues = quality.issues || []
+  const errors = issues.filter((issue) => issue.severity === 'error')
+  const fixes = Object.keys(quality.fixed || {}).length
+  return <section className={`db-quality ${quality.ok ? 'ok' : 'blocked'}`}>
+    <header>
+      <Icon name={quality.ok ? 'check' : 'info'} size={16} />
+      <b>{quality.ok ? t('Quality check passed') : t('Not ready to publish — {n} problem(s) to fix', { n: errors.length })}</b>
+      {quality.score !== undefined && quality.score !== null && <span className="db-quality-score">{quality.score}/100</span>}
+    </header>
+    {quality.checked_at && <small className="db-quality-when">{t('Checked {when}', { when: formatDateTime(quality.checked_at) })}{!current ? ` · ${t('changed since — it is checked again before publishing')}` : ''}</small>}
+    {issues.length > 0 ? <ul>{issues.map((issue, index) => <li className={issue.severity} key={`${issue.field}-${index}`}>
+      <span className="db-quality-sev">{issue.severity === 'error' ? t('Must fix') : t('Tip')}</span>
+      <div><b>{qualityFieldLabel(issue.field)}</b> {qualityMessage(issue)}
+        {(issue.original || issue.suggestion) && <span className="db-quality-change">{issue.original && <q>{issue.original}</q>}{issue.suggestion && <> → <q>{issue.suggestion}</q></>}</span>}</div>
+    </li>)}</ul> : <p className="db-helper">{t('No problems found in the text or on the images.')}</p>}
+    {(onCheck || (onApplyFixes && fixes > 0)) && <footer>
+      {onApplyFixes && fixes > 0 && <Button icon="spark" disabled={Boolean(busy)} onClick={onApplyFixes}>{busy === 'fix' ? t('Applying…') : t('Apply corrections')}</Button>}
+      {onCheck && <Button variant="ghost" icon="refresh" disabled={Boolean(busy)} onClick={onCheck}>{busy === 'check' ? t('Checking…') : t('Check again')}</Button>}
+    </footer>}
+  </section>
+}
+
+// Asks before anything goes to the real channels: nothing is published or scheduled without this explicit yes.
+export function ConfirmDialog({ title, body, confirmLabel, onConfirm, onClose, busy = false, danger = false, requireTick = '' }) {
+  const [ticked, setTicked] = useState(!requireTick)
+  return <Modal title={title} onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>{t('Cancel')}</Button><Button icon={danger ? 'trash' : 'check'} disabled={busy || !ticked} onClick={onConfirm}>{busy ? t('Working…') : confirmLabel}</Button></>}>
+    <div className="db-confirm-dialog">
+      {typeof body === 'string' ? <p>{body}</p> : body}
+      {requireTick && <label className="db-confirm-tick"><input type="checkbox" checked={ticked} onChange={(event) => setTicked(event.target.checked)} /> <span>{requireTick}</span></label>}
+    </div>
+  </Modal>
 }

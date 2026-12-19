@@ -48,7 +48,8 @@ function messageOf(body, status) {
   }
   if (Array.isArray(detail)) return detail.map((item) => item?.msg?.replace(/^Value error, /, '')).filter(Boolean).join(' ') || 'Check the highlighted details.'
   if (detail?.message) {
-    const text = detail.title ? `${detail.title}: ${detail.message}` : detail.message
+    const message = t(detail.message)
+    const text = detail.title ? `${t(detail.title)}: ${message}` : message
     return detail.while ? `${text} (while ${detail.while})` : text
   }
   return body?.message || `Request failed (${status})`
@@ -176,6 +177,10 @@ export const approvePost = (id) => post(`/api/v1/content/posts/${id}/approve`)
 export const regeneratePost = (id) => post(`/api/v1/content/posts/${id}/regenerate`)
 export const updateVacancy = (id, body) => put(`/api/v1/vacancies/${id}`, body)
 export const deleteVacancy = (id) => del(`/api/v1/vacancies/${id}`)
+// Archive keeps the vacancy, its campaign, leads and reports; it only leaves the pipeline list.
+export const listVacanciesIn = (archived = 'active') => get('/api/v1/vacancies', { archived })
+export const archiveVacancy = (id) => post(`/api/v1/vacancies/${id}/archive`, {})
+export const restoreVacancy = (id) => post(`/api/v1/vacancies/${id}/restore`, {})
 
 // ── Content Studio ──────────────────────────────────────────────────────────
 export const fixPrompt = (prompt) => post('/api/v1/content/prompt/fix', { prompt }).then((result) => result.prompt)
@@ -191,6 +196,14 @@ export const listPosts = (query) => get('/api/v1/content/posts', query)
 export const savePost = (body, id) => (id ? put(`/api/v1/content/posts/${id}`, body) : post('/api/v1/content/posts', body))
 export const publishPost = (id) => post(`/api/v1/content/posts/${id}/publish`)
 export const deletePost = (id) => del(`/api/v1/content/posts/${id}`)
+// Quality gate, carousel slides, image refinement, cancel / move a planned post.
+export const checkPostQuality = (id) => post(`/api/v1/content/posts/${id}/quality`)
+export const checkDraftQuality = (body) => post('/api/v1/content/quality/check', body)
+export const applyQualityFixes = (id) => post(`/api/v1/content/posts/${id}/apply-fixes`)
+export const unschedulePost = (id) => post(`/api/v1/content/posts/${id}/unschedule`)
+export const reschedulePost = (id, scheduledAt) => post(`/api/v1/content/posts/${id}/reschedule`, { scheduled_at: scheduledAt })
+export const refineImage = (body) => post('/api/v1/content/creative/refine-image', body)
+export const renderSlide = (body) => post('/api/v1/content/creative/slide', body)
 
 async function pollJob(path, onProgress, { interval = 2000, attempts = 300 } = {}) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -238,6 +251,18 @@ export const updateLead = (id, body) => patch(`/api/v1/leads/${id}`, body)
 // Lead statuses: the built-in four plus the workspace's own (create, rename, delete).
 export const saveLeadStatuses = (custom) => put('/api/v1/leads/statuses', { custom })
 export const syncLeads = () => post('/api/v1/leads/sync')
+// Leads received between two Swiss calendar days (YYYY-MM-DD, both optional, inclusive).
+export const getLeadsInPeriod = ({ since, until } = {}) => get('/api/v1/leads', { since, until })
+// The leads of the period as a CSV for Excel (UTF-8 BOM, ";"): returns { blob, filename, count }.
+export async function downloadLeadsCsv({ since, until, campaign, status, q, lang } = {}) {
+  const response = await request('/api/v1/leads/export', { query: { since, until, campaign, status: status === 'all' ? undefined : status, q, lang }, raw: true })
+  const filename = (response.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'leads.csv'
+  return { blob: await response.blob(), filename, count: Number(response.headers.get('X-Lead-Count') || 0) }
+}
+// Reopen a launched Studio campaign for review/editing: returns { job_id, running, status }.
+export const editLaunchedCampaign = ({ campaignId, vacancyId } = {}) => post('/api/v1/meta/ads/studio/launches/edit', { campaign_id: campaignId || null, vacancy_id: vacancyId || null })
+// "Qualität prüfen": the quality gate on the ad texts (corrections applied and listed).
+export const checkAdQuality = (copyVariants, imageVariants = []) => post('/api/v1/meta/ads/studio/quality', { copy_variants: copyVariants, image_variants: imageVariants })
 export const getOptimize = ({ folderId, refresh } = {}) => get('/api/v1/meta/ads/optimize', { folder_id: folderId, refresh: refresh || undefined })
 export const setOptimizeMode = (mode) => post('/api/v1/meta/ads/optimize/mode', { mode })
 export const saveAutomation = (body) => put('/api/v1/meta/ads/optimize/automation', body)
@@ -336,6 +361,14 @@ export const timeLabel = (date) => formatDate(date, { hour: '2-digit', minute: '
 export const time24 = (date) => {
   const parts = Object.fromEntries(zurichParts(date, { hour: '2-digit', minute: '2-digit' }).map((part) => [part.type, part.value]))
   return `${parts.hour}:${parts.minute}`
+}
+// A Swiss wall-clock date and time ("YYYY-MM-DD", "HH:mm") as an absolute moment, whatever the browser's time zone.
+export const zurichMoment = (day, time = '00:00') => {
+  const guess = new Date(`${day}T${time}:00Z`)
+  if (!day || Number.isNaN(guess.getTime())) return new Date(NaN)
+  const parts = Object.fromEntries(zurichParts(guess, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).map((part) => [part.type, part.value]))
+  const shown = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour) % 24, Number(parts.minute))
+  return new Date(guess.getTime() - (shown - guess.getTime()))
 }
 export const initialsOf = (name = '') => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'M'
 export const deltaText = (value, suffix = '%') => (value === null || value === undefined ? 'No prior period' : `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(1)}${suffix}`)

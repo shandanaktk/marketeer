@@ -59,3 +59,18 @@ html[data-theme] .db-settings .db-section-heading > span { color: var(--db-lime)
 .db-period-range label { display: grid; gap: 4px; color: var(--db-copy-faint); font-size: 11.5px; font-weight: 600; }
 .db-period-range input { height: 38px; padding: 0 10px; border: 1px solid var(--db-stroke); border-radius: 10px; color: var(--app-ink); font: inherit; font-size: 13px; background: rgba(var(--app-contrast-rgb),.035); }
 html[data-theme='light'] .db-period-range input { color: #1e1b18; }
+
+/* Knowledge Base: logo / company name on images, standard lead form questions (Phase 1 K1). */
+.db-logo-stage .db-logo-stage-name { position: absolute; top: 8%; left: 8%; color: #f4f2ec; font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+.db-kb-logo-hint { display: flex; align-items: center; gap: 6px; margin: -4px 0 0; color: var(--db-copy-faint); font-size: 12px; }
+.db-default-questions { display: grid; gap: 10px; margin: 18px 0; padding: 16px; border: 1px solid var(--db-stroke); border-radius: 14px; }
+.db-default-questions header { display: grid; gap: 3px; }
+.db-default-questions header small { color: var(--db-copy-faint); font-size: 12px; }
+.db-default-questions ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.db-default-questions li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto auto auto; align-items: center; gap: 6px; }
+.db-default-questions li.off > input { opacity: .55; text-decoration: line-through; }
+.db-default-questions li > input { min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--db-stroke); border-radius: 9px; color: inherit; font: inherit; font-size: 13px; background: rgba(var(--app-contrast-rgb), .035); }
+.db-question-number { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--db-copy-faint); font-size: 11.5px; font-weight: 700; background: rgba(var(--app-contrast-rgb), .06); }
+.db-question-enabled { display: inline-flex; align-items: center; gap: 5px; color: var(--db-copy-soft); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.db-default-questions .db-icon-button:disabled { opacity: .35; cursor: default; }
+@media (max-width: 640px) { .db-default-questions li { grid-template-columns: 26px minmax(0, 1fr) auto; } .db-default-questions li .db-icon-button { justify-self: end; } }

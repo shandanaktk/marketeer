@@ -2,13 +2,19 @@
 // waiting for the user's approval. This is the main way of operating macher.ki;
 // the manual studios are the override layer.
 import { useEffect, useRef, useState } from 'react'
-import { formatDate, formatDateTime, stepLabel, t } from './i18n.js'
+import { formatDate, formatDateTime, getLanguage, stepLabel, t } from './i18n.js'
 import {
-  approveAllPosts, approvePost, getAutopilot, getInbox, redraftVacancy, regeneratePost, relativeTime, relaunchVacancy, runAutopilot,
+  applyQualityFixes, approvePost, getAutopilot, getInbox, redraftVacancy, regeneratePost, relativeTime, relaunchVacancy, runAutopilot,
   setAutopilot, toPostRecord, useResource,
 } from './api.js'
-import { Badge, Button, ChannelLogo, CreativeArt, Icon, LoadingState, Toggle } from './dashboardUI.jsx'
+import { Badge, Button, ChannelLogo, ConfirmDialog, CreativeArt, Icon, LoadingState, QualityBadge, Toggle } from './dashboardUI.jsx'
 
+const firstProblem = (quality) => {
+  const issue = (quality?.issues || []).find((item) => item.severity === 'error')
+  if (!issue) return ''
+  const message = getLanguage() === 'de' && issue.message_de ? issue.message_de : issue.message
+  return issue.original ? `${message} («${issue.original}»)` : message
+}
 const excerpt = (text, length = 150) => (text && text.length > length ? `${text.slice(0, length).trimEnd()}…` : text || '')
 
 function ContentLane({ status, onToggle, onRun, busy }) {
@@ -26,7 +32,7 @@ function ContentLane({ status, onToggle, onRun, busy }) {
       : t('The first cycle runs as soon as setup is complete.')}</p>
     {last?.errors?.length > 0 && <p className="db-warning is-error">{last.errors.slice(0, 2).join(' · ')}</p>}
     {missing.length > 0 && <p className="db-warning">{t('Connect {channels} in Connections so approved posts can publish.', { channels: missing.join(', ') })}</p>}
-    <footer><span>{content.requires_approval ? t('Every post waits for your approval.') : t('Posts publish automatically at their slot.')}</span><Button variant="secondary" icon="refresh" disabled={running || busy === 'run' || !content.enabled} onClick={onRun}>{running ? t('Working…') : t('Run now')}</Button></footer>
+    <footer><span>{t('Every post waits for your approval and is checked for quality before it goes out.')}</span><Button variant="secondary" icon="refresh" disabled={running || busy === 'run' || !content.enabled} onClick={onRun}>{running ? t('Working…') : t('Run now')}</Button></footer>
   </article>
 }
 
@@ -43,7 +49,7 @@ function RecruitmentLane({ status, onGo }) {
   </article>
 }
 
-function PostRow({ post, onApprove, onEdit, onRegenerate, busy }) {
+function PostRow({ post, onApprove, onEdit, onRegenerate, onFix, busy }) {
   const record = toPostRecord(post)
   const video = record.media?.[0]?.type?.startsWith('video')
   return <article className="db-review-row">
@@ -51,11 +57,14 @@ function PostRow({ post, onApprove, onEdit, onRegenerate, busy }) {
     <div className="db-review-body">
       <span className="db-review-meta"><Badge tone="blue">{t(record.format)}</Badge>{record.scheduled_at ? formatDateTime(record.scheduled_at) : t('No slot')}{record.platforms.map((platform) => <ChannelLogo platform={platform} key={platform} />)}</span>
       <b>{record.title}</b>
+      <QualityBadge quality={record.quality} current={record.quality_current} />
       <p>{post.regenerating ? t('Writing a fresh version…') : excerpt(record.caption)}</p>
-      {record.error && <small className="db-warning is-error">{record.error}</small>}
+      {record.quality && !record.quality.ok && <small className="db-warning is-error">{firstProblem(record.quality)}</small>}
+      {record.error && <small className="db-warning is-error">{t(record.error)}</small>}
     </div>
     <div className="db-review-actions">
-      <Button icon="check" disabled={Boolean(busy) || post.regenerating} onClick={onApprove}>{busy === 'approve' ? t('Approving…') : t('Approve')}</Button>
+      {record.quality && !record.quality.ok && Object.keys(record.quality.fixed || {}).length > 0 && <Button variant="soft" icon="spark" disabled={Boolean(busy) || post.regenerating} onClick={onFix}>{busy === 'fix' ? t('Applying…') : t('Apply corrections')}</Button>}
+      <Button icon="check" disabled={Boolean(busy) || post.regenerating || (record.quality && !record.quality.ok)} onClick={onApprove}>{busy === 'approve' ? t('Approving…') : t('Approve')}</Button>
       <Button variant="ghost" icon="edit" disabled={post.regenerating} onClick={onEdit}>{t('Edit')}</Button>
       <Button variant="ghost" icon="refresh" disabled={Boolean(busy) || post.regenerating} onClick={onRegenerate}>{post.regenerating ? t('Regenerating…') : t('Regenerate')}</Button>
     </div>
@@ -118,21 +127,28 @@ export function AiEmployee({ onGo, notify }) {
   }
   const toggle = (enabled) => act('toggle', async () => autopilot.setData(await setAutopilot(enabled)), enabled ? t('Content autopilot is on. The first cycle is running.') : t('Content autopilot paused.'))
   const run = () => act('run', async () => autopilot.setData(await runAutopilot()), t('The AI is planning and creating your next posts.'))
-  const approve = (post) => act(`approve-${post.id}`, async () => {
-    await approvePost(post.id)
-    inbox.setData((current) => ({ ...current, posts: current.posts.filter((item) => item.id !== post.id) }))
-    reloadStatus()
-  }, t('Approved. It publishes at its scheduled time.'))
+  const [confirmPost, setConfirmPost] = useState(null)
+  const replacePost = (updated) => inbox.setData((current) => ({ ...current, posts: current.posts.map((item) => (item.id === updated.id ? updated : item)) }))
+  // Approval is explicit, one post at a time, after the quality check: a refused approval shows why on the row.
+  const approve = async (post) => {
+    setBusy(`approve-${post.id}`)
+    try {
+      await approvePost(post.id)
+      inbox.setData((current) => ({ ...current, posts: current.posts.filter((item) => item.id !== post.id) }))
+      reloadStatus()
+      notify(t('Approved. It publishes at its scheduled time.'))
+    } catch (failure) {
+      if (failure.status === 422 && failure.detail?.post) replacePost(failure.detail.post)
+      notify(failure.message, 'error')
+    } finally {
+      setBusy(''); setConfirmPost(null)
+    }
+  }
+  const fix = (post) => act(`fix-${post.id}`, async () => replacePost(await applyQualityFixes(post.id)), t('Corrections applied and checked again.'))
   const regenerate = (post) => act(`regen-${post.id}`, async () => {
     const updated = await regeneratePost(post.id)
     inbox.setData((current) => ({ ...current, posts: current.posts.map((item) => (item.id === post.id ? updated : item)) }))
   })
-  const approveAll = () => act('all', async () => {
-    const result = await approveAllPosts()
-    await Promise.all([reloadInbox(), reloadStatus()])
-    if (result.failed.length) notify(result.failed[0], 'error')
-    return result
-  }, (result) => t('{n} posts approved.', { n: result.approved }))
   const retry = (vacancy) => act(`draft-${vacancy.id}`, async () => { await redraftVacancy(vacancy.id); await Promise.all([reloadInbox(), reloadStatus()]) }, t('The AI is building the campaign again.'))
   // MA-09: a prepared campaign opens in the review screen; it is launched from there.
   const relaunch = (vacancy) => act(`draft-${vacancy.id}`, async () => { const updated = await relaunchVacancy(vacancy.id); const jobId = updated.automation?.job_id || vacancy.draft?.job_id; if (jobId) onGo('adstudio', { jobId, vacancyId: vacancy.id }); else await Promise.all([reloadInbox(), reloadStatus()]) }, null)
@@ -147,10 +163,11 @@ export function AiEmployee({ onGo, notify }) {
       <div className="db-ai-lanes"><ContentLane status={autopilot.data} onToggle={toggle} onRun={run} busy={busy} /><RecruitmentLane status={autopilot.data} onGo={onGo} /></div>
     </section>
     <section className="db-card db-review-queue">
-      <header><div><span className="db-eyebrow">{t('Review queue')}</span><h2>{t('Needs your approval')}</h2></div><div>{waiting > 0 && <Badge tone="blue">{t('{n} waiting', { n: waiting })}</Badge>}{posts.length > 1 && <Button icon="check" disabled={Boolean(busy)} onClick={approveAll}>{busy === 'all' ? t('Approving…') : t('Approve all posts')}</Button>}</div></header>
+      <header><div><span className="db-eyebrow">{t('Review queue')}</span><h2>{t('Needs your approval')}</h2></div><div>{waiting > 0 && <Badge tone="blue">{t('{n} waiting', { n: waiting })}</Badge>}</div></header>
       {campaigns.map((vacancy) => <CampaignRow key={vacancy.id} vacancy={vacancy} onRetry={() => retry(vacancy)} onRelaunch={() => relaunch(vacancy)} busy={busy === `draft-${vacancy.id}`} />)}
-      {posts.map((post) => <PostRow key={post.id} post={post} busy={busy === `approve-${post.id}` ? 'approve' : busy === `regen-${post.id}` ? 'regen' : ''} onApprove={() => approve(post)} onEdit={() => onGo('create', toPostRecord(post))} onRegenerate={() => regenerate(post)} />)}
-      {failed.map((post) => <article className="db-review-row" key={post.id}><div className="db-review-thumb">{post.image ? <img src={post.image} alt="" /> : <CreativeArt compact palette={post.palette} theme={post.title.toUpperCase()} />}</div><div className="db-review-body"><span className="db-review-meta"><Badge tone="red">{t('Publishing failed')}</Badge>{formatDate(post.updated_at)}</span><b>{post.title}</b><small className="db-warning">{post.error}</small></div><div className="db-review-actions"><Button variant="secondary" icon="edit" onClick={() => onGo('create', toPostRecord(post))}>{t('Fix & publish')}</Button></div></article>)}
+      {posts.map((post) => <PostRow key={post.id} post={post} busy={busy === `approve-${post.id}` ? 'approve' : busy === `regen-${post.id}` ? 'regen' : busy === `fix-${post.id}` ? 'fix' : ''} onApprove={() => setConfirmPost(post)} onFix={() => fix(post)} onEdit={() => onGo('create', toPostRecord(post))} onRegenerate={() => regenerate(post)} />)}
+      {failed.map((post) => <article className="db-review-row" key={post.id}><div className="db-review-thumb">{post.image ? <img src={post.image} alt="" /> : <CreativeArt compact palette={post.palette} theme={post.theme || post.title} />}</div><div className="db-review-body"><span className="db-review-meta"><Badge tone="red">{t('Publishing failed')}</Badge>{formatDate(post.updated_at)}</span><b>{post.title}</b><small className="db-warning">{t(post.error)}</small></div><div className="db-review-actions"><Button variant="secondary" icon="edit" onClick={() => onGo('create', toPostRecord(post))}>{t('Fix & publish')}</Button></div></article>)}
+      {confirmPost && <ConfirmDialog title={t('Approve this post?')} body={t('It is checked once more and then published automatically on {when} to {channels}.', { when: confirmPost.scheduled_at ? formatDateTime(confirmPost.scheduled_at) : t('its slot'), channels: (confirmPost.platforms || []).join(', ') })} requireTick={t('I have checked the text and images and release this post.')} confirmLabel={t('Approve')} busy={busy === `approve-${confirmPost.id}`} onConfirm={() => approve(confirmPost)} onClose={() => setConfirmPost(null)} />}
       {!campaigns.length && !posts.length && !failed.length && <p className="db-helper db-review-empty"><Icon name="check" size={15} /> {t('All caught up. New posts for approval and campaigns that need you appear here.')}</p>}
     </section>
   </>
